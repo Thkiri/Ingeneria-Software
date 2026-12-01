@@ -255,7 +255,7 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
         >
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>RUT *</label>
-            <input className="input-control" maxLength={LIMITES_CAMPOS.cliente.rut} placeholder="12.345.678-9" required value={formCliente.rut} onChange={(e) => setFormCliente({ ...formCliente, rut: formatearRut(e.target.value) })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.cliente.rut} placeholder="12.345.678-5" required value={formCliente.rut} onChange={(e) => setFormCliente({ ...formCliente, rut: formatearRut(e.target.value) })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Nombre *</label>

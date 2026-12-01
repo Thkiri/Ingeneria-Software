@@ -3,6 +3,8 @@ import { Trash2 } from 'lucide-react';
 import { LIMITES_CAMPOS } from '../../utils/validaciones';
 
 export default function TabHorasHombre({
+  rol = 'JEFE_TALLER',
+  usuarioActual = null,
   orden,
   horasList,
   mecanicos,
@@ -16,6 +18,10 @@ export default function TabHorasHombre({
 }) {
   const estaCerrada = cobroBloqueado ?? ['LST', 'ENT', 'CAN'].includes(orden.estado);
   const bloqueadoPorEstado = ['ING', 'DIA', 'ESP'].includes(orden.estado);
+  const esMecanico = rol === 'MECANICO';
+  const mecanicosDisponibles = esMecanico && usuarioActual?.id
+    ? mecanicos.filter((m) => String(m.id) === String(usuarioActual.id))
+    : mecanicos;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
@@ -85,6 +91,7 @@ export default function TabHorasHombre({
             <select
               className="input-control"
               style={{ height: '40px', fontSize: '13px' }}
+              disabled={esMecanico}
               value={nuevaHora.mecanico}
               onChange={(e) => {
                 const selectedId = e.target.value;
@@ -96,11 +103,17 @@ export default function TabHorasHombre({
                 });
               }}
             >
-              {mecanicos.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.nombre_completo || m.username} ({formatCLP(m.tarifa_hora ?? 15000)}/h)
+              {mecanicosDisponibles.length > 0 ? (
+                mecanicosDisponibles.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.nombre_completo || m.username} ({formatCLP(m.tarifa_hora ?? 15000)}/h)
+                  </option>
+                ))
+              ) : (
+                <option value={nuevaHora.mecanico}>
+                  {usuarioActual?.nombre || 'Mecánico asignado'} ({formatCLP(nuevaHora.tarifa ?? 15000)}/h)
                 </option>
-              ))}
+              )}
             </select>
           </div>
 
@@ -166,7 +179,7 @@ export default function TabHorasHombre({
               <td style={{ padding: '12px' }}>{formatCLP(h.tarifa)}</td>
               <td style={{ padding: '12px', fontWeight: 600 }}>{formatCLP(h.costo)}</td>
               <td style={{ padding: '12px', textAlign: 'right' }}>
-                {!estaCerrada && (
+                {!estaCerrada && (!esMecanico || String(h.mecanico) === String(usuarioActual?.id)) && (
                   <button
                     type="button"
                     onClick={() => onEliminarHora(h.id)}

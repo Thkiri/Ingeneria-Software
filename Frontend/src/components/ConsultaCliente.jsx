@@ -186,7 +186,8 @@ export default function ConsultaCliente({ onIrATaller }) {
                 <input
                   type="text"
                   className="input-control"
-                  placeholder="Ej.: 15.234.567-8"
+                  maxLength={12}
+                  placeholder="Ej.: 15.234.567-4"
                   value={rut}
                   onChange={(e) => setRut(formatearRut(e.target.value))}
                 />
@@ -199,6 +200,7 @@ export default function ConsultaCliente({ onIrATaller }) {
                 <input
                   type="text"
                   className="input-control"
+                  maxLength={8}
                   placeholder="Ej.: GHKL45"
                   value={patente}
                   onChange={(e) => setPatente(e.target.value.toUpperCase())}
@@ -260,7 +262,7 @@ export default function ConsultaCliente({ onIrATaller }) {
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                 <button
                   type="button"
-                  onClick={() => cargarEjemploDemo('15.234.567-8', 'GHKL45')}
+                  onClick={() => cargarEjemploDemo('15.234.567-4', 'GHKL45')}
                   style={{
                     background: '#F1F5F9',
                     border: '1px solid #CBD5E1',
@@ -272,11 +274,11 @@ export default function ConsultaCliente({ onIrATaller }) {
                     fontWeight: 500
                   }}
                 >
-                  15.234.567-8 / GHKL45 (Lista Entrega)
+                  15.234.567-4 / GHKL45 (Lista Entrega)
                 </button>
                 <button
                   type="button"
-                  onClick={() => cargarEjemploDemo('18.432.109-K', 'KLMN34')}
+                  onClick={() => cargarEjemploDemo('18.432.109-2', 'KLMN34')}
                   style={{
                     background: '#F1F5F9',
                     border: '1px solid #CBD5E1',
@@ -288,11 +290,11 @@ export default function ConsultaCliente({ onIrATaller }) {
                     fontWeight: 500
                   }}
                 >
-                  18.432.109-K / KLMN34 (En Reparación)
+                  18.432.109-2 / KLMN34 (En Reparación)
                 </button>
                 <button
                   type="button"
-                  onClick={() => cargarEjemploDemo('11.223.344-5', 'XYZW90')}
+                  onClick={() => cargarEjemploDemo('11.223.344-K', 'XYZW90')}
                   style={{
                     background: '#F1F5F9',
                     border: '1px solid #CBD5E1',
@@ -304,11 +306,11 @@ export default function ConsultaCliente({ onIrATaller }) {
                     fontWeight: 500
                   }}
                 >
-                  11.223.344-5 / XYZW90 (OT-0005)
+                  11.223.344-K / XYZW90 (OT-0005)
                 </button>
                 <button
                   type="button"
-                  onClick={() => cargarEjemploDemo('12.345.678-9', 'BBCC12')}
+                  onClick={() => cargarEjemploDemo('12.345.678-5', 'BBCC12')}
                   style={{
                     background: '#F1F5F9',
                     border: '1px solid #CBD5E1',
@@ -320,7 +322,7 @@ export default function ConsultaCliente({ onIrATaller }) {
                     fontWeight: 500
                   }}
                 >
-                  12.345.678-9 / BBCC12 (En Diagnóstico)
+                  12.345.678-5 / BBCC12 (En Diagnóstico)
                 </button>
               </div>
             </div>

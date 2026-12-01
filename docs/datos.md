@@ -24,18 +24,18 @@ En la pantalla de ingreso al taller (`Ingresar al taller`) o desde el selector s
 
 | Rol en el Taller | Nombre | Usuario | Contraseña | Responsabilidad Principal |
 | :--- | :--- | :--- | :--- | :--- |
-| **Jefe de Taller** | Claudio Muñoz | `claudio.munoz` | `taller2026` | Kanban global, asigna mecánicos, aprueba Calidad, Cobros, Cancela OTs y autoriza Garantías. |
-| **Recepcionista** | Carolina Pérez | `carolina.perez` | `taller2026` | Crea Clientes/Vehículos/OTs, registra aprobación de presupuesto, notifica retiro por teléfono y entrega el auto. |
-| **Mecánico 1** | Diego Soto | `diego.soto` | `taller2026` | Frenos y Suspensión ($15.000/h). Registra diagnóstico, repuestos y horas hombre en sus OTs. |
-| **Mecánico 2** | Felipe Vargas | `felipe.vargas` | `taller2026` | Motor y Transmisión ($18.000/h). Registra diagnóstico, repuestos y horas hombre en sus OTs. |
+| **Jefe de Taller** | Claudio Muñoz | `claudio.munoz` | `jefe123` | Kanban global, asigna mecánicos, aprueba Calidad, Cobros, Cancela OTs y autoriza Garantías. |
+| **Recepcionista** | Carolina Pérez | `carolina.perez` | `recepcion123` | Crea Clientes/Vehículos/OTs, registra aprobación de presupuesto, notifica retiro por teléfono y entrega el auto. |
+| **Mecánico 1** | Diego Soto | `diego.soto` | `mecanico123` | Frenos y Suspensión ($15.000/h). Registra diagnóstico, repuestos y horas hombre en sus OTs. |
+| **Mecánico 2** | Felipe Vargas | `felipe.vargas` | `mecanico123` | Motor y Transmisión ($18.000/h). Registra diagnóstico, repuestos y horas hombre en sus OTs. |
 | **Superusuario** | Administrador | `admin` | `admin123` | Gestión técnica en `http://127.0.0.1:8000/admin/`. |
 
 ### B. Datos de Prueba Rápidos para el Portal Público de Clientes (HU-08)
 Para probar la consulta sin contraseña desde la pantalla inicial (con o sin puntos en el RUT):
-* **RUT:** `15.234.567-8` | **Patente:** `GHKL45` *(Toyota Hilux 2.8 — Lista para Entrega, `OT-0006`)*
-* **RUT:** `18.432.109-K` | **Patente:** `KLMN34` *(Nissan NP300 Navara — En Reparación, `OT-0004`)*
-* **RUT:** `11.223.344-5` | **Patente:** `XYZW90` *(Ford Ranger XLT — `OT-0005`)*
-* **RUT:** `12.345.678-9` | **Patente:** `BBCC12` *(Suzuki Swift 1.2 — En Diagnóstico, `OT-0002`)*
+* **RUT:** `15.234.567-4` | **Patente:** `GHKL45` *(Toyota Hilux 2.8 — Lista para Entrega, `OT-0006`)*
+* **RUT:** `18.432.109-2` | **Patente:** `KLMN34` *(Nissan NP300 Navara — En Reparación, `OT-0004`)*
+* **RUT:** `11.223.344-K` | **Patente:** `XYZW90` *(Ford Ranger XLT — Control de Calidad, `OT-0005`)*
+* **RUT:** `12.345.678-5` | **Patente:** `BBCC12` *(Suzuki Swift 1.2 — En Diagnóstico, `OT-0002`)*
 
 ---
 

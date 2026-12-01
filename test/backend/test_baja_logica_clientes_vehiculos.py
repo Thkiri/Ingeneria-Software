@@ -1,5 +1,7 @@
 from django.test import TestCase
-from rest_framework.test import APIClient
+
+from taller.models import PerfilUsuario
+from test.backend.helpers import cliente_autenticado, crear_usuario_con_rol
 
 
 def _extraer_lista(data):
@@ -10,7 +12,8 @@ class BajaLogicaClientesVehiculosTests(TestCase):
     """Pruebas de deshabilitación y reactivación de clientes y vehículos con historial."""
 
     def setUp(self):
-        self.client = APIClient()
+        crear_usuario_con_rol('jefe.baja', PerfilUsuario.Rol.JEFE_TALLER)
+        self.client, _ = cliente_autenticado('jefe.baja')
 
     def test_deshabilitar_y_reactivar_cliente_y_vehiculo_con_historial(self):
         """

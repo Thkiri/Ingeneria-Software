@@ -31,7 +31,7 @@ export default function Topbar({
               Cambiar rol (demo):
             </span>
             <select
-              value={usuarioActual?.demoKey || usuarioActual?.rol || 'JEFE_TALLER'}
+              value={usuarioActual?.demoKey || ''}
               onChange={(e) => {
                 const nuevoRolKey = e.target.value;
                 if (USUARIOS_DEMO[nuevoRolKey]) {
@@ -50,6 +50,11 @@ export default function Topbar({
                 cursor: 'pointer'
               }}
             >
+              {!usuarioActual?.demoKey && (
+                <option value="">
+                  {usuarioActual?.rolLabel || 'Sesión'} · {usuarioActual?.nombre || usuarioActual?.username}
+                </option>
+              )}
               <option value="JEFE_TALLER">Jefe de taller · Claudio Muñoz</option>
               <option value="RECEPCIONISTA">Recepción · Carolina Pérez</option>
               <option value="MECANICO">Mecánico · Diego Soto</option>

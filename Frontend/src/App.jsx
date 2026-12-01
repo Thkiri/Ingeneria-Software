@@ -12,12 +12,32 @@ import VistaVehiculos from './components/VistaVehiculos';
 import VistaMecanico from './components/VistaMecanico';
 import VistaCobros from './components/VistaCobros';
 import VistaUsuarios from './components/VistaUsuarios';
-import { getOrdenes, getMecanicos } from './services/api';
+import {
+  getOrdenes,
+  getMecanicos,
+  getAuthToken,
+  getSesionActual,
+  loginTaller,
+  logoutTaller,
+  setOnUnauthorized,
+} from './services/api';
 import { FILTRO_FECHA_INICIAL } from './utils/fechasChile';
+
+const DEMO_POR_USERNAME = Object.values(USUARIOS_DEMO).reduce((acc, item) => {
+  acc[item.username.toLowerCase()] = item.demoKey;
+  return acc;
+}, {});
+
+function enriquecerPerfilConDemoKey(perfil) {
+  if (!perfil) return null;
+  if (perfil.demoKey) return perfil;
+  const demoKey = DEMO_POR_USERNAME[(perfil.username || '').toLowerCase()];
+  return demoKey ? { ...perfil, demoKey } : perfil;
+}
 
 export default function App() {
   const [currentView, setCurrentView] = useState('consulta-cliente');
-  const [usuarioActual, setUsuarioActual] = useState(USUARIOS_DEMO.JEFE_TALLER);
+  const [usuarioActual, setUsuarioActual] = useState(null);
   const [ordenes, setOrdenes] = useState([]);
   const [mecanicos, setMecanicos] = useState([]);
   const [selectedOrden, setSelectedOrden] = useState(null);
@@ -25,12 +45,13 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [notification, setNotification] = useState(null);
 
-  const showNotification = (message, type = 'success') => {
+  const showNotification = useCallback((message, type = 'success') => {
     setNotification({ message, type });
     setTimeout(() => setNotification(null), 4500);
-  };
+  }, []);
 
   const loadData = useCallback(async () => {
+    if (!getAuthToken()) return;
     setLoading(true);
     try {
       const [ordenesData, mecanicosData] = await Promise.all([
@@ -41,35 +62,94 @@ export default function App() {
       setMecanicos(mecanicosData);
     } catch (err) {
       console.error('Error cargando datos de TecniMotor:', err);
-      showNotification('No se pudo conectar con el servidor Django (¿está corriendo en el puerto 8000?)', 'error');
+      if (err.status === 401) return;
+      showNotification(
+        err.message || 'No se pudo conectar con el servidor Django (¿está corriendo en el puerto 8000?)',
+        'error'
+      );
     } finally {
       setLoading(false);
     }
+  }, [showNotification]);
+
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      setUsuarioActual(null);
+      setOrdenes([]);
+      setMecanicos([]);
+      setSelectedOrden(null);
+      setCurrentView((prev) => (prev === 'consulta-cliente' ? prev : 'login'));
+      showNotification('Tu sesión expiró o no está autorizada. Inicia sesión nuevamente.', 'error');
+    });
+    return () => setOnUnauthorized(null);
+  }, [showNotification]);
+
+  useEffect(() => {
+    if (!getAuthToken()) return;
+    let cancelled = false;
+    getSesionActual()
+      .then((perfil) => {
+        if (!cancelled) {
+          setUsuarioActual(enriquecerPerfilConDemoKey(perfil));
+        }
+      })
+      .catch(() => {
+        // Token inválido o expirado; apiRequest limpia la sesión
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (usuarioActual) {
+      loadData();
+    }
+  }, [usuarioActual, loadData]);
 
   const handleLoginSuccess = (perfil) => {
-    setUsuarioActual(perfil);
-    setCurrentView(perfil.vistaInicial);
-    setFiltroFechaOrdenes(FILTRO_FECHA_INICIAL);
-    showNotification(`Sesión iniciada como ${perfil.nombre} (${perfil.rolLabel})`);
-  };
-
-  const handleCambiarRolDemo = (nuevoPerfil) => {
-    setUsuarioActual(nuevoPerfil);
-    setCurrentView(nuevoPerfil.vistaInicial);
+    const perfilNormalizado = enriquecerPerfilConDemoKey(perfil);
+    setUsuarioActual(perfilNormalizado);
+    setCurrentView(perfilNormalizado.vistaInicial);
     setSelectedOrden(null);
     setFiltroFechaOrdenes(FILTRO_FECHA_INICIAL);
-    showNotification(`Rol cambiado a: ${nuevoPerfil.rolLabel} (${nuevoPerfil.nombre})`);
+    showNotification(`Sesión iniciada como ${perfilNormalizado.nombre} (${perfilNormalizado.rolLabel})`);
+  };
+
+  const handleCambiarRolDemo = async (nuevoPerfil) => {
+    try {
+      const perfilAutenticado = await loginTaller(nuevoPerfil.username, nuevoPerfil.password);
+      const perfilNormalizado = {
+        ...perfilAutenticado,
+        demoKey: nuevoPerfil.demoKey,
+      };
+      setUsuarioActual(perfilNormalizado);
+      setCurrentView(perfilNormalizado.vistaInicial);
+      setSelectedOrden(null);
+      setFiltroFechaOrdenes(FILTRO_FECHA_INICIAL);
+      showNotification(`Rol cambiado a: ${perfilNormalizado.rolLabel} (${perfilNormalizado.nombre})`);
+    } catch (err) {
+      showNotification(
+        err.message || `No se pudo cambiar de sesión a ${nuevoPerfil.nombre}.`,
+        'error'
+      );
+    }
+  };
+
+  const handleLogout = async () => {
+    await logoutTaller();
+    setUsuarioActual(null);
+    setOrdenes([]);
+    setMecanicos([]);
+    setSelectedOrden(null);
+    setFiltroFechaOrdenes(FILTRO_FECHA_INICIAL);
+    setCurrentView('login');
   };
 
   const handleOTCreated = (nuevaOT) => {
     showNotification(`¡OT-${String(nuevaOT.numero).padStart(4, '0')} creada exitosamente para la patente ${nuevaOT.vehiculo_detalle?.patente || ''}!`);
     loadData();
-    setCurrentView(usuarioActual.vistaInicial);
+    setCurrentView(usuarioActual?.vistaInicial || 'dashboard');
   };
 
   const handleStateChanged = (updatedOrden) => {
@@ -82,13 +162,13 @@ export default function App() {
   if (currentView === 'consulta-cliente') {
     return (
       <ConsultaCliente
-        onIrATaller={() => setCurrentView('login')}
+        onIrATaller={() => setCurrentView(usuarioActual ? usuarioActual.vistaInicial : 'login')}
       />
     );
   }
 
-  // 2. Pantalla de Login del Personal (Ingresov2.png)
-  if (currentView === 'login') {
+  // 2. Pantalla de Login del Personal (o si no existe sesión autenticada)
+  if (currentView === 'login' || !usuarioActual) {
     return (
       <LoginTaller
         onLoginSuccess={handleLoginSuccess}
@@ -136,7 +216,7 @@ export default function App() {
           subtitle="Gestión de Órdenes de Trabajo y Repuestos"
           usuarioActual={usuarioActual}
           onCambiarRolDemo={handleCambiarRolDemo}
-          onLogout={() => setCurrentView('login')}
+          onLogout={handleLogout}
         />
 
         <main className="content-container">

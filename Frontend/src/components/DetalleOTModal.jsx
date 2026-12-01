@@ -66,10 +66,15 @@ export default function DetalleOTModal({
   });
 
   // Estado del Formulario de Horas Hombre
+  const esMecanico = rol === 'MECANICO';
   const [nuevaHora, setNuevaHora] = useState({
-    mecanico: orden.mecanico_asignado || (mecanicos[0]?.id ?? ''),
+    mecanico: esMecanico
+      ? (usuarioActual?.id ?? orden.mecanico_asignado ?? '')
+      : (orden.mecanico_asignado || (mecanicos[0]?.id ?? '')),
     horas: '1.5',
-    tarifa: orden.mecanico_detalle?.tarifa_hora ?? 15000,
+    tarifa: esMecanico
+      ? (usuarioActual?.tarifa_hora ?? orden.mecanico_detalle?.tarifa_hora ?? 15000)
+      : (orden.mecanico_detalle?.tarifa_hora ?? 15000),
     descripcion: '',
   });
 
@@ -283,7 +288,7 @@ export default function DetalleOTModal({
     try {
       const payload = {
         orden: orden.numero,
-        jefe_taller: usuarioActual?.id || 4,
+        ...(usuarioActual?.id ? { jefe_taller: usuarioActual.id } : {}),
         aprobado,
         observaciones:
           obsCalidad.trim() ||
@@ -521,6 +526,8 @@ export default function DetalleOTModal({
 
                 {activeTab === 'horas' && (
                   <TabHorasHombre
+                    rol={rol}
+                    usuarioActual={usuarioActual}
                     orden={orden}
                     horasList={horasList}
                     mecanicos={mecanicos}

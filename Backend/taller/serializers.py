@@ -294,6 +294,9 @@ class ControlCalidadSerializer(serializers.ModelSerializer):
             'aprobado', 'observaciones', 'fecha'
         ]
         read_only_fields = ['fecha', 'ciclo']
+        extra_kwargs = {
+            'jefe_taller': {'required': False},
+        }
 
     def validate(self, attrs):
         orden = attrs.get('orden') or (self.instance.orden if self.instance else None)

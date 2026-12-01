@@ -1,16 +1,65 @@
 const API_BASE_URL = 'http://127.0.0.1:8000/api';
+const TOKEN_STORAGE_KEY = 'tecnimotor_auth_token';
+
+let memoryToken = '';
+let unauthorizedHandler = null;
+
+export function getAuthToken() {
+  if (memoryToken) return memoryToken;
+  try {
+    const stored = window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (stored) {
+      memoryToken = stored;
+      return stored;
+    }
+  } catch {
+    // Entornos sin sessionStorage
+  }
+  return '';
+}
+
+export function setAuthToken(token) {
+  memoryToken = token || '';
+  try {
+    if (memoryToken) {
+      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, memoryToken);
+    } else {
+      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Entornos sin sessionStorage
+  }
+}
+
+export function clearAuthToken() {
+  setAuthToken('');
+}
+
+export function setOnUnauthorized(handler) {
+  unauthorizedHandler = typeof handler === 'function' ? handler : null;
+}
 
 /**
  * Función auxiliar para realizar peticiones HTTP seguras y parsear errores.
  */
 async function apiRequest(endpoint, options = {}) {
+  const { skipAuth = false, ...fetchOptions } = options;
   const url = `${API_BASE_URL}${endpoint}`;
+  const headers = {
+    'Content-Type': 'application/json',
+    ...fetchOptions.headers,
+  };
+
+  if (!skipAuth) {
+    const token = getAuthToken();
+    if (token) {
+      headers.Authorization = `Token ${token}`;
+    }
+  }
+
   const config = {
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-    ...options,
+    ...fetchOptions,
+    headers,
   };
 
   try {
@@ -40,7 +89,17 @@ async function apiRequest(endpoint, options = {}) {
       } catch {
         // Fallback si la respuesta no es JSON
       }
-      throw new Error(errorMessage);
+
+      if (response.status === 401 && !skipAuth) {
+        clearAuthToken();
+        if (unauthorizedHandler) {
+          unauthorizedHandler(errorMessage);
+        }
+      }
+
+      const apiError = new Error(errorMessage);
+      apiError.status = response.status;
+      throw apiError;
     }
 
     if (response.status === 204) {
@@ -49,7 +108,7 @@ async function apiRequest(endpoint, options = {}) {
 
     return await response.json();
   } catch (error) {
-    console.error(`[API Error] ${options.method || 'GET'} ${endpoint}:`, error);
+    console.error(`[API Error] ${fetchOptions.method || 'GET'} ${endpoint}:`, error);
     throw error;
   }
 }
@@ -59,10 +118,33 @@ async function apiRequest(endpoint, options = {}) {
 // ========================================================
 
 export async function loginTaller(username, password) {
-  return await apiRequest('/login/', {
+  const data = await apiRequest('/login/', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
+    skipAuth: true,
   });
+  if (data?.token) {
+    setAuthToken(data.token);
+  }
+  return data;
+}
+
+export async function logoutTaller() {
+  try {
+    if (getAuthToken()) {
+      await apiRequest('/logout/', {
+        method: 'POST',
+      });
+    }
+  } catch {
+    // Si el token ya expiró o falló la red, limpiamos la sesión local de todos modos
+  } finally {
+    clearAuthToken();
+  }
+}
+
+export async function getSesionActual() {
+  return await apiRequest('/sesion/');
 }
 
 // ========================================================
@@ -241,7 +323,9 @@ export async function consultarOrdenPublica(rut, patente) {
     rut: rut.trim(),
     patente: patente.trim(),
   });
-  return await apiRequest(`/consulta-publica/?${params.toString()}`);
+  return await apiRequest(`/consulta-publica/?${params.toString()}`, {
+    skipAuth: true,
+  });
 }
 
 // ========================================================

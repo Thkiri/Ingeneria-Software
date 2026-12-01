@@ -11,6 +11,8 @@ from .views import (
     ControlCalidadViewSet,
     consulta_publica_cliente,
     login_taller,
+    logout_taller,
+    sesion_actual,
 )
 
 router = DefaultRouter()
@@ -25,6 +27,8 @@ router.register(r'controles-calidad', ControlCalidadViewSet, basename='control-c
 
 urlpatterns = [
     path('login/', login_taller, name='login-taller'),
+    path('logout/', logout_taller, name='logout-taller'),
+    path('sesion/', sesion_actual, name='sesion-actual'),
     path('consulta-publica/', consulta_publica_cliente, name='consulta-publica'),
     path('', include(router.urls)),
 ]

@@ -1,5 +1,7 @@
 from django.test import TestCase
-from rest_framework.test import APIClient
+
+from taller.models import PerfilUsuario
+from test.backend.helpers import cliente_autenticado, crear_usuario_con_rol
 
 
 class LongitudesCamposTests(TestCase):
@@ -9,7 +11,8 @@ class LongitudesCamposTests(TestCase):
     """
 
     def setUp(self):
-        self.client = APIClient()
+        crear_usuario_con_rol('jefe.longitudes', PerfilUsuario.Rol.JEFE_TALLER)
+        self.client, _ = cliente_autenticado('jefe.longitudes')
 
     def test_longitudes_cliente_maximo_y_exceso(self):
         email_100 = f"{'a' * 60}@{'b' * 36}.cl"

@@ -3,14 +3,16 @@ from datetime import date, timedelta
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from taller.models import ControlCalidad
+from taller.models import ControlCalidad, PerfilUsuario
+from test.backend.helpers import cliente_autenticado, crear_usuario_con_rol
 
 
 class FlujoOTYCobrosTests(TestCase):
     """Pruebas del flujo completo de OT, inmutabilidad de cobros, garantías, cancelaciones y horas."""
 
     def setUp(self):
-        self.client = APIClient()
+        self.jefe = crear_usuario_con_rol('jefe.flujo', PerfilUsuario.Rol.JEFE_TALLER)
+        self.client, _ = cliente_autenticado('jefe.flujo')
 
     def _crear_escenario_base(self):
         res_u = self.client.post('/api/usuarios/', {

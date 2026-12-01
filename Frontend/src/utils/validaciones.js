@@ -3,7 +3,7 @@
  */
 export const LIMITES_CAMPOS = {
   cliente: {
-    rut: 12, // 8 dígitos + DV (9 útiles) + 2 puntos + 1 guion (ej: 12.345.678-9)
+    rut: 12, // 8 dígitos + DV (9 útiles) + 2 puntos + 1 guion (ej: 12.345.678-5)
     rutDigitos: 9,
     nombre: 100,
     apellido: 100,
@@ -52,7 +52,7 @@ export function validarRutChileno(valor) {
   if (!/^\d{7,8}[0-9K]$/.test(rut)) {
     return {
       valido: false,
-      mensaje: 'El formato del RUT no es válido (ej: 12.345.678-9 o 12345678-9).',
+      mensaje: 'El formato del RUT no es válido (ej: 12.345.678-5 o 12345678-5).',
     };
   }
 

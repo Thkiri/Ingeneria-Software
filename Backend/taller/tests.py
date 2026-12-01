@@ -13,4 +13,5 @@ from test.backend.test_baja_logica_clientes_vehiculos import BajaLogicaClientesV
 from test.backend.test_filtros_fecha_chile import FiltrosFechaChileTests  # noqa: E402, F401
 from test.backend.test_flujo_ot_y_cobros import FlujoOTYCobrosTests  # noqa: E402, F401
 from test.backend.test_longitudes_campos import LongitudesCamposTests  # noqa: E402, F401
+from test.backend.test_permisos_api import PermisosAPITests  # noqa: E402, F401
 from test.backend.test_usuarios_y_login import UsuariosYLoginTests  # noqa: E402, F401

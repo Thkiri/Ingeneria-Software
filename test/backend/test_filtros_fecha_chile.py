@@ -3,9 +3,9 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase
-from rest_framework.test import APIClient
 
-from taller.models import OrdenTrabajo
+from taller.models import OrdenTrabajo, PerfilUsuario
+from test.backend.helpers import cliente_autenticado, crear_usuario_con_rol
 
 
 def _extraer_lista(data):
@@ -16,7 +16,8 @@ class FiltrosFechaChileTests(TestCase):
     """Pruebas de filtros de período, semana anterior, mes específico y rango en hora de Chile."""
 
     def setUp(self):
-        self.client = APIClient()
+        crear_usuario_con_rol('jefe.fechas', PerfilUsuario.Rol.JEFE_TALLER)
+        self.client, _ = cliente_autenticado('jefe.fechas')
 
     def test_filtros_periodo_fecha_ingreso_hora_chile_y_combinados(self):
         """

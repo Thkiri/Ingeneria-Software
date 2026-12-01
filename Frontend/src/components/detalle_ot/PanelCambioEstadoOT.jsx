@@ -53,21 +53,26 @@ export default function PanelCambioEstadoOT({
         {estadosSelector.map((est) => {
           const isCurrent = orden.estado === est.code;
           const permitidos = TRANSICIONES_VALIDAS[orden.estado] || [];
+          const blockedByRole = rol === 'MECANICO' && !isCurrent && (orden.estado === 'ING' || orden.estado === 'CAL');
           const blockedBySequence = !isCurrent && !permitidos.includes(est.code);
           const tieneHoras = (orden.registro_horas || []).length > 0;
           const calidadAprobada = Boolean(orden.control_calidad?.aprobado);
           const tieneMecanico = Boolean(orden.mecanico_asignado);
 
-          const blockedByMechanic = !blockedBySequence && est.code === 'DIA' && !tieneMecanico;
-          const blockedByBudget = !blockedBySequence && est.code === 'REP' && ['DIA', 'ESP'].includes(orden.estado)
+          const blockedByMechanic = !blockedBySequence && !blockedByRole && est.code === 'DIA' && !tieneMecanico;
+          const blockedByBudget = !blockedBySequence && !blockedByRole && est.code === 'REP' && ['DIA', 'ESP'].includes(orden.estado)
             && presupuestoAprobado !== true;
-          const blockedByNotice = !blockedBySequence && est.code === 'ENT' && !orden.cliente_notificado_para_entrega;
-          const blockedCalSinHoras = !blockedBySequence && est.code === 'CAL' && !tieneHoras;
-          const blockedLst = !blockedBySequence && est.code === 'LST' && (!tieneHoras || !calidadAprobada);
-          const isBlocked = blockedBySequence || blockedByMechanic || blockedByBudget || blockedByNotice || blockedCalSinHoras || blockedLst;
+          const blockedByNotice = !blockedBySequence && !blockedByRole && est.code === 'ENT' && !orden.cliente_notificado_para_entrega;
+          const blockedCalSinHoras = !blockedBySequence && !blockedByRole && est.code === 'CAL' && !tieneHoras;
+          const blockedLst = !blockedBySequence && !blockedByRole && est.code === 'LST' && (!tieneHoras || !calidadAprobada);
+          const isBlocked = blockedByRole || blockedBySequence || blockedByMechanic || blockedByBudget || blockedByNotice || blockedCalSinHoras || blockedLst;
 
           let blockReason = '';
-          if (blockedBySequence) {
+          if (blockedByRole) {
+            blockReason = orden.estado === 'CAL'
+              ? ' (Revisión exclusiva de Jefe de Taller)'
+              : ' (Asignación exclusiva de Jefe de Taller)';
+          } else if (blockedBySequence) {
             blockReason = orden.estado === 'ING'
               ? ' (Requiere diagnóstico previo)'
               : ' (Etapa no disponible desde este estado)';

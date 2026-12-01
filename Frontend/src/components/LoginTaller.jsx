@@ -5,7 +5,7 @@ import { loginTaller } from '../services/api';
 export const USUARIOS_DEMO = {
   JEFE_TALLER: {
     demoKey: 'JEFE_TALLER',
-    id: 4,
+    id: 2,
     username: 'claudio.munoz',
     password: 'jefe123',
     nombre: 'Claudio Muñoz',
@@ -16,7 +16,7 @@ export const USUARIOS_DEMO = {
   },
   RECEPCIONISTA: {
     demoKey: 'RECEPCIONISTA',
-    id: 5,
+    id: 3,
     username: 'carolina.perez',
     password: 'recepcion123',
     nombre: 'Carolina Pérez',
@@ -27,7 +27,7 @@ export const USUARIOS_DEMO = {
   },
   MECANICO: {
     demoKey: 'MECANICO',
-    id: 6,
+    id: 4,
     username: 'diego.soto',
     password: 'mecanico123',
     nombre: 'Diego Soto',
@@ -40,7 +40,7 @@ export const USUARIOS_DEMO = {
   },
   MECANICO_FELIPE: {
     demoKey: 'MECANICO_FELIPE',
-    id: 7,
+    id: 5,
     username: 'felipe.vargas',
     password: 'mecanico123',
     nombre: 'Felipe Vargas',
@@ -73,9 +73,22 @@ export default function LoginTaller({ onLoginSuccess, onVolverACliente }) {
     }
   };
 
-  const accesoRapidoDemo = (perfil) => {
+  const accesoRapidoDemo = async (perfil) => {
     setErrorMsg('');
-    onLoginSuccess(perfil);
+    setLoading(true);
+    try {
+      const perfilAutenticado = await loginTaller(perfil.username, perfil.password);
+      onLoginSuccess({
+        ...perfilAutenticado,
+        demoKey: perfil.demoKey,
+      });
+    } catch (err) {
+      setErrorMsg(
+        err.message || `No se pudo iniciar sesión con la cuenta de demostración (${perfil.username}).`
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

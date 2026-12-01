@@ -6,9 +6,10 @@ from django.core.exceptions import ValidationError
 from django.db.models import F, Q
 from django.utils import timezone
 from rest_framework import viewsets, status
-from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.exceptions import ValidationError as DRFValidationError
-from rest_framework.permissions import AllowAny
+from rest_framework.authtoken.models import Token
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
+from rest_framework.exceptions import PermissionDenied, ValidationError as DRFValidationError
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from .models import (
@@ -20,6 +21,20 @@ from .models import (
     DetalleRepuesto,
     RegistroHoras,
     ControlCalidad,
+)
+from .permissions import (
+    CAMPOS_EDICION_MECANICO,
+    CAMPOS_EDICION_RECEPCIONISTA,
+    ROLES_GESTION,
+    TRANSICIONES_MECANICO,
+    TRANSICIONES_RECEPCIONISTA,
+    EsAtencionTaller,
+    EsGestionTaller,
+    EsPersonalTaller,
+    PermisoHorasOT,
+    PermisoOrdenTrabajo,
+    PermisoRepuestoOT,
+    obtener_rol_usuario,
 )
 from .serializers import (
     ClienteSerializer,
@@ -41,6 +56,7 @@ class ClienteViewSet(viewsets.ModelViewSet):
     Soporta búsqueda con ?search= y filtro ?solo_activos=true.
     """
     serializer_class = ClienteSerializer
+    permission_classes = [IsAuthenticated, EsAtencionTaller]
 
     def get_queryset(self):
         queryset = Cliente.objects.all().order_by('-activo', 'nombre', 'apellido')
@@ -69,6 +85,7 @@ class VehiculoViewSet(viewsets.ModelViewSet):
     Soporta filtrado por cliente con ?cliente=<id>, ?solo_activos=true y búsqueda con ?search=.
     """
     serializer_class = VehiculoSerializer
+    permission_classes = [IsAuthenticated, EsAtencionTaller]
 
     def get_queryset(self):
         queryset = Vehiculo.objects.select_related('cliente').all().order_by('-activo', 'patente')
@@ -99,6 +116,7 @@ class MecanicoViewSet(viewsets.ReadOnlyModelViewSet):
     Endpoint para listar exclusivamente a los mecánicos activos del taller para asignaciones.
     """
     serializer_class = UserSimpleSerializer
+    permission_classes = [IsAuthenticated, EsPersonalTaller]
 
     def get_queryset(self):
         return User.objects.filter(
@@ -114,16 +132,23 @@ class UsuarioTallerViewSet(viewsets.ModelViewSet):
     solo deshabilita la cuenta (is_active = False) para preservar trazabilidad histórica.
     """
     serializer_class = UsuarioTallerSerializer
+    permission_classes = [IsAuthenticated, EsGestionTaller]
 
     def get_queryset(self):
         return User.objects.filter(
             perfil__isnull=False
         ).exclude(is_superuser=True).select_related('perfil').order_by('-is_active', 'first_name', 'username')
 
+    def perform_update(self, serializer):
+        usuario = serializer.save()
+        if not usuario.is_active:
+            Token.objects.filter(user=usuario).delete()
+
     def destroy(self, request, *args, **kwargs):
         usuario = self.get_object()
         usuario.is_active = False
         usuario.save(update_fields=['is_active'])
+        Token.objects.filter(user=usuario).delete()
         serializer = self.get_serializer(usuario)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -134,11 +159,16 @@ class DetalleRepuestoViewSet(viewsets.ModelViewSet):
     Filtro por orden: ?orden=<id>
     """
     serializer_class = DetalleRepuestoSerializer
+    permission_classes = [IsAuthenticated, PermisoRepuestoOT]
 
     def get_queryset(self):
         queryset = DetalleRepuesto.objects.select_related('orden').filter(
             ciclo=F('orden__ciclo')
         ).order_by('id')
+        if self.action == 'list' and obtener_rol_usuario(self.request.user) == PerfilUsuario.Rol.MECANICO:
+            queryset = queryset.filter(
+                Q(orden__mecanico_asignado=self.request.user) | Q(orden__segundo_mecanico=self.request.user)
+            )
         orden_id = self.request.query_params.get('orden')
         if orden_id:
             queryset = queryset.filter(orden_id=orden_id)
@@ -158,11 +188,16 @@ class RegistroHorasViewSet(viewsets.ModelViewSet):
     Filtros soportados: ?orden=<id> y ?mecanico=<id>
     """
     serializer_class = RegistroHorasSerializer
+    permission_classes = [IsAuthenticated, PermisoHorasOT]
 
     def get_queryset(self):
         queryset = RegistroHoras.objects.select_related(
             'orden', 'mecanico', 'mecanico__perfil'
         ).filter(ciclo=F('orden__ciclo')).order_by('-fecha', '-id')
+        if self.action == 'list' and obtener_rol_usuario(self.request.user) == PerfilUsuario.Rol.MECANICO:
+            queryset = queryset.filter(
+                Q(orden__mecanico_asignado=self.request.user) | Q(orden__segundo_mecanico=self.request.user)
+            )
         orden_id = self.request.query_params.get('orden')
         if orden_id:
             queryset = queryset.filter(orden_id=orden_id)
@@ -184,6 +219,7 @@ class ControlCalidadViewSet(viewsets.ModelViewSet):
     Inspección y certificación técnica de calidad previa a entrega (HU-07).
     """
     serializer_class = ControlCalidadSerializer
+    permission_classes = [IsAuthenticated, EsGestionTaller]
 
     def get_queryset(self):
         queryset = ControlCalidad.objects.select_related('orden', 'jefe_taller', 'jefe_taller__perfil').all().order_by('-fecha')
@@ -191,6 +227,10 @@ class ControlCalidadViewSet(viewsets.ModelViewSet):
         if orden_id:
             queryset = queryset.filter(orden_id=orden_id)
         return queryset
+
+    def perform_create(self, serializer):
+        jefe = serializer.validated_data.get('jefe_taller') or self.request.user
+        serializer.save(jefe_taller=jefe)
 
     def perform_destroy(self, instance):
         try:
@@ -214,6 +254,7 @@ class OrdenTrabajoViewSet(viewsets.ModelViewSet):
       - ?search=<texto> (busca en número OT, patente, cliente)
     """
     serializer_class = OrdenTrabajoSerializer
+    permission_classes = [IsAuthenticated, PermisoOrdenTrabajo]
 
     def get_queryset(self):
         queryset = OrdenTrabajo.objects.select_related(
@@ -221,6 +262,11 @@ class OrdenTrabajoViewSet(viewsets.ModelViewSet):
         ).prefetch_related(
             'historial_estados', 'repuestos_detalle', 'registro_horas', 'controles_calidad', 'cierres_cobro'
         ).all().order_by('-numero')
+
+        if self.action == 'list' and obtener_rol_usuario(self.request.user) == PerfilUsuario.Rol.MECANICO:
+            queryset = queryset.filter(
+                Q(mecanico_asignado=self.request.user) | Q(segundo_mecanico=self.request.user)
+            )
 
         estado = self.request.query_params.get('estado')
         if estado:
@@ -295,11 +341,34 @@ class OrdenTrabajoViewSet(viewsets.ModelViewSet):
         usuario = self.request.user if self.request.user.is_authenticated else None
         serializer.save(creado_por=usuario)
 
+    def update(self, request, *args, **kwargs):
+        rol = obtener_rol_usuario(request.user)
+        if rol not in ROLES_GESTION:
+            partial = kwargs.get('partial', False)
+            if not partial:
+                raise PermissionDenied(
+                    "Solo el Jefe de Taller o Administrador puede reemplazar completamente una orden."
+                )
+            campos_enviados = set(request.data.keys())
+            if rol == PerfilUsuario.Rol.RECEPCIONISTA:
+                campos_permitidos = CAMPOS_EDICION_RECEPCIONISTA
+                mensaje = "Recepción solo puede registrar la aprobación o rechazo del presupuesto en la orden."
+            elif rol == PerfilUsuario.Rol.MECANICO:
+                campos_permitidos = CAMPOS_EDICION_MECANICO
+                mensaje = "El mecánico solo puede actualizar diagnóstico, observaciones y trabajos técnicos en sus órdenes."
+            else:
+                raise PermissionDenied("No tienes permiso para modificar esta orden.")
+
+            if campos_enviados - campos_permitidos:
+                raise PermissionDenied(mensaje)
+
+        return super().update(request, *args, **kwargs)
+
     @action(detail=True, methods=['post'], url_path='cambiar-estado')
     def cambiar_estado(self, request, pk=None):
         """
         Acción personalizada para transicionar de estado con trazabilidad automática y
-        validación estricta de la máquina de estados finitos.
+        validación estricta de la máquina de estados finitos y permisos por rol.
         Payload esperado: { "nuevo_estado": "REP", "observacion": "Opcional" }
         """
         orden = self.get_object()
@@ -313,8 +382,25 @@ class OrdenTrabajoViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        usuario = request.user if request.user.is_authenticated else None
+        rol = obtener_rol_usuario(request.user)
         reingreso_garantia = bool(request.data.get('reingreso_garantia', False))
+        if rol not in ROLES_GESTION:
+            if reingreso_garantia:
+                raise PermissionDenied("Solo el Jefe de Taller o Administrador puede autorizar un reingreso por garantía.")
+            if rol == PerfilUsuario.Rol.RECEPCIONISTA:
+                if (orden.estado, nuevo_estado) not in TRANSICIONES_RECEPCIONISTA:
+                    raise PermissionDenied(
+                        "Recepción solo puede marcar como Entregada una orden que esté Lista para Entregar."
+                    )
+            elif rol == PerfilUsuario.Rol.MECANICO:
+                if (orden.estado, nuevo_estado) not in TRANSICIONES_MECANICO:
+                    raise PermissionDenied(
+                        "El mecánico solo puede avanzar etapas técnicas permitidas sobre sus órdenes asignadas."
+                    )
+            else:
+                raise PermissionDenied("No tienes permiso para cambiar el estado de la orden.")
+
+        usuario = request.user if request.user.is_authenticated else None
         try:
             orden.registrar_cambio_estado(
                 nuevo_estado,
@@ -438,6 +524,7 @@ class OrdenTrabajoViewSet(viewsets.ModelViewSet):
 
 
 @api_view(['GET'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def consulta_publica_cliente(request):
     """
@@ -481,12 +568,51 @@ def consulta_publica_cliente(request):
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+def _construir_payload_sesion(user, token=None):
+    perfil = getattr(user, 'perfil', None)
+    rol_bd = obtener_rol_usuario(user)
+
+    if rol_bd in (PerfilUsuario.Rol.ADMINISTRADOR, PerfilUsuario.Rol.JEFE_TALLER):
+        rol_ui = 'JEFE_TALLER'
+        rol_label = 'Administrador' if rol_bd == PerfilUsuario.Rol.ADMINISTRADOR else 'Jefe de taller'
+        vista_inicial = 'dashboard'
+    elif rol_bd == PerfilUsuario.Rol.RECEPCIONISTA:
+        rol_ui = 'RECEPCIONISTA'
+        rol_label = 'Recepción'
+        vista_inicial = 'recepcion-inicio'
+    else:
+        rol_ui = 'MECANICO'
+        rol_label = 'Mecánico'
+        vista_inicial = 'mecanico-ordenes'
+
+    nombre = f"{user.first_name} {user.last_name}".strip() or user.username
+    partes = nombre.split()
+    iniciales = (partes[0][0] + (partes[1][0] if len(partes) > 1 else partes[0][1:2])).upper()
+
+    payload = {
+        'id': user.id,
+        'username': user.username,
+        'nombre': nombre,
+        'iniciales': iniciales,
+        'rol': rol_ui,
+        'rol_bd': rol_bd,
+        'rolLabel': rol_label,
+        'especialidad': perfil.especialidad if perfil else '',
+        'tarifa_hora': float(perfil.tarifa_hora) if perfil else 0.0,
+        'vistaInicial': vista_inicial,
+    }
+    if token is not None:
+        payload['token'] = token
+    return payload
+
+
 @api_view(['POST'])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def login_taller(request):
     """
     Autenticación real contra la tabla auth_user + PerfilUsuario de Django.
-    Permite ingresar a cualquier usuario activo creado en el sistema (incluyendo Personal / Usuarios).
+    Emite un token de DRF para autenticar las operaciones internas de la API.
     """
     username = (request.data.get('username') or '').strip()
     password = request.data.get('password') or ''
@@ -510,35 +636,26 @@ def login_taller(request):
             status=status.HTTP_403_FORBIDDEN,
         )
 
-    perfil = getattr(user, 'perfil', None)
-    rol_bd = perfil.rol if perfil else (PerfilUsuario.Rol.ADMINISTRADOR if user.is_superuser else PerfilUsuario.Rol.MECANICO)
+    if obtener_rol_usuario(user) is None:
+        return Response(
+            {"error": "Esta cuenta no tiene un rol interno asignado. Contacta al Jefe de Taller."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
-    if rol_bd in (PerfilUsuario.Rol.ADMINISTRADOR, PerfilUsuario.Rol.JEFE_TALLER):
-        rol_ui = 'JEFE_TALLER'
-        rol_label = 'Administrador' if rol_bd == PerfilUsuario.Rol.ADMINISTRADOR else 'Jefe de taller'
-        vista_inicial = 'dashboard'
-    elif rol_bd == PerfilUsuario.Rol.RECEPCIONISTA:
-        rol_ui = 'RECEPCIONISTA'
-        rol_label = 'Recepción'
-        vista_inicial = 'recepcion-inicio'
-    else:
-        rol_ui = 'MECANICO'
-        rol_label = 'Mecánico'
-        vista_inicial = 'mecanico-ordenes'
+    token, _ = Token.objects.get_or_create(user=user)
+    return Response(_construir_payload_sesion(user, token=token.key), status=status.HTTP_200_OK)
 
-    nombre = f"{user.first_name} {user.last_name}".strip() or user.username
-    partes = nombre.split()
-    iniciales = (partes[0][0] + (partes[1][0] if len(partes) > 1 else partes[0][1:2])).upper()
 
-    return Response({
-        'id': user.id,
-        'username': user.username,
-        'nombre': nombre,
-        'iniciales': iniciales,
-        'rol': rol_ui,
-        'rol_bd': rol_bd,
-        'rolLabel': rol_label,
-        'especialidad': perfil.especialidad if perfil else '',
-        'tarifa_hora': float(perfil.tarifa_hora) if perfil else 0.0,
-        'vistaInicial': vista_inicial,
-    }, status=status.HTTP_200_OK)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def logout_taller(request):
+    """Revoca el token actual del usuario autenticado para cerrar la sesión de la API."""
+    Token.objects.filter(user=request.user).delete()
+    return Response({"detail": "Sesión cerrada correctamente."}, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, EsPersonalTaller])
+def sesion_actual(request):
+    """Devuelve el perfil del usuario actualmente autenticado por token/sesión."""
+    return Response(_construir_payload_sesion(request.user), status=status.HTTP_200_OK)
