@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Info, AlertCircle, ArrowLeft } from 'lucide-react';
 import { getClientes, createCliente, getVehiculos, createVehiculo, createOrden, getMecanicos } from '../services/api';
+import { formatearRut, validarRutChileno, limpiarTelefono, validarTelefonoNumerico } from '../utils/validaciones';
 
 export default function NuevaOT({ onCancel, onSuccess }) {
   const [formData, setFormData] = useState({
@@ -116,6 +117,10 @@ export default function NuevaOT({ onCancel, onSuccess }) {
       setErrorMsg('Por favor completa todos los datos obligatorios del cliente.');
       return;
     }
+    const valRut = validarRutChileno(formData.rut);
+    if (!valRut.valido) { setErrorMsg(valRut.mensaje); return; }
+    const valTel = validarTelefonoNumerico(formData.telefono);
+    if (!valTel.valido) { setErrorMsg(valTel.mensaje); return; }
     if (!formData.patente || !formData.marca || !formData.modelo || !formData.motivoIngreso) {
       setErrorMsg('Por favor completa los datos del vehículo y el motivo de ingreso.');
       return;
@@ -276,7 +281,7 @@ export default function NuevaOT({ onCancel, onSuccess }) {
                     className="input-control"
                     placeholder="Ej. 12.345.678-5"
                     value={formData.rut}
-                    onChange={handleChange}
+                    onChange={(e) => handleChange({ target: { name: "rut", value: formatearRut(e.target.value) } })}
                     required
                   />
                 </div>
@@ -289,9 +294,9 @@ export default function NuevaOT({ onCancel, onSuccess }) {
                     type="text"
                     name="telefono"
                     className="input-control"
-                    placeholder="Ej. +56 9 1234 5678"
+                    placeholder="Ej. 912345678"
                     value={formData.telefono}
-                    onChange={handleChange}
+                    onChange={(e) => handleChange({ target: { name: "telefono", value: limpiarTelefono(e.target.value) } })}
                     required
                   />
                 </div>

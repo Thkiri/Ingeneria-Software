@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, User, Wrench, ShieldCheck, ArrowRight } from 'lucide-react';
 import { consultarOrdenPublica } from '../services/api';
+import { formatearRut, validarRutChileno } from '../utils/validaciones';
 
 const PASOS_SEGUIMIENTO = [
   { code: 'ING', label: 'Ingresada' },
@@ -36,6 +37,12 @@ export default function ConsultaCliente({ onIrATaller }) {
     if (!rut.trim() || !patente.trim()) {
       setError(true);
       setErrorMsg('Ingresa tanto tu RUT como la patente del vehículo.');
+      return;
+    }
+    const valRut = validarRutChileno(rut);
+    if (!valRut.valido) {
+      setError(true);
+      setErrorMsg(valRut.mensaje);
       return;
     }
 
@@ -181,7 +188,7 @@ export default function ConsultaCliente({ onIrATaller }) {
                   className="input-control"
                   placeholder="Ej.: 15.234.567-8"
                   value={rut}
-                  onChange={(e) => setRut(e.target.value)}
+                  onChange={(e) => setRut(formatearRut(e.target.value))}
                 />
               </div>
 

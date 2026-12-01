@@ -1,3 +1,4 @@
+import { formatearRut, validarRutChileno, limpiarTelefono, validarTelefonoNumerico } from '../utils/validaciones';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Search, Plus, Edit3 } from 'lucide-react';
 import {
@@ -72,6 +73,10 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
   const handleCrearCliente = async (e) => {
     e.preventDefault();
     setCrudMsg(null);
+    const valRut = validarRutChileno(formCliente.rut);
+    if (!valRut.valido) { setCrudMsg({ type: 'error', text: valRut.mensaje }); return; }
+    const valTel = validarTelefonoNumerico(formCliente.telefono);
+    if (!valTel.valido) { setCrudMsg({ type: 'error', text: valTel.mensaje }); return; }
     try {
       const creado = await createCliente({
         rut: formCliente.rut.trim(),
@@ -108,6 +113,10 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
     e.preventDefault();
     if (!clienteSeleccionado) return;
     setCrudMsg(null);
+    const valRut = validarRutChileno(formCliente.rut);
+    if (!valRut.valido) { setCrudMsg({ type: 'error', text: valRut.mensaje }); return; }
+    const valTel = validarTelefonoNumerico(formCliente.telefono);
+    if (!valTel.valido) { setCrudMsg({ type: 'error', text: valTel.mensaje }); return; }
     try {
       await updateCliente(clienteSeleccionado.id, {
         rut: formCliente.rut.trim(),
@@ -207,7 +216,7 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
         >
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>RUT *</label>
-            <input className="input-control" placeholder="12.345.678-9" required value={formCliente.rut} onChange={(e) => setFormCliente({ ...formCliente, rut: e.target.value })} />
+            <input className="input-control" placeholder="12.345.678-9" required value={formCliente.rut} onChange={(e) => setFormCliente({ ...formCliente, rut: formatearRut(e.target.value) })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Nombre *</label>
@@ -219,7 +228,7 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Teléfono (Obligatorio) *</label>
-            <input className="input-control" placeholder="+56912345678" required value={formCliente.telefono} onChange={(e) => setFormCliente({ ...formCliente, telefono: e.target.value })} />
+            <input className="input-control" placeholder="912345678" required value={formCliente.telefono} onChange={(e) => setFormCliente({ ...formCliente, telefono: limpiarTelefono(e.target.value) })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Correo (Opcional)</label>
@@ -333,7 +342,7 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
                   </div>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Teléfono (Obligatorio) *</label>
-                    <input className="input-control" required value={formCliente.telefono} onChange={(e) => setFormCliente({ ...formCliente, telefono: e.target.value })} />
+                    <input className="input-control" required value={formCliente.telefono} onChange={(e) => setFormCliente({ ...formCliente, telefono: limpiarTelefono(e.target.value) })} />
                   </div>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Correo (Opcional)</label>

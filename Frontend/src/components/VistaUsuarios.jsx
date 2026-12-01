@@ -1,3 +1,4 @@
+import { formatearRut, validarRutChileno } from '../utils/validaciones';
 import React, { useState, useEffect, useCallback } from 'react';
 import { UserPlus, Edit3, Power } from 'lucide-react';
 import {
@@ -84,6 +85,10 @@ export default function VistaUsuarios({ onUsuariosChanged }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setMsg(null);
+    if (formData.rut.trim()) {
+      const valRut = validarRutChileno(formData.rut);
+      if (!valRut.valido) { setMsg({ type: 'error', text: valRut.mensaje }); return; }
+    }
     try {
       const payload = {
         username: formData.username.trim(),
@@ -197,7 +202,7 @@ export default function VistaUsuarios({ onUsuariosChanged }) {
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>RUT</label>
-            <input className="input-control" placeholder="14.555.666-7" value={formData.rut} onChange={(e) => setFormData({ ...formData, rut: e.target.value })} />
+            <input className="input-control" placeholder="14.555.666-7" value={formData.rut} onChange={(e) => setFormData({ ...formData, rut: formatearRut(e.target.value) })} />
           </div>
 
           <div>
