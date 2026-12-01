@@ -1,4 +1,10 @@
-import { formatearRut, validarRutChileno, limpiarTelefono, validarTelefonoNumerico } from '../utils/validaciones';
+import {
+  LIMITES_CAMPOS,
+  formatearRut,
+  validarRutChileno,
+  limpiarTelefono,
+  validarTelefonoNumerico,
+} from '../utils/validaciones';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Search, Plus, Edit3, Power } from 'lucide-react';
 import {
@@ -249,23 +255,23 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
         >
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>RUT *</label>
-            <input className="input-control" placeholder="12.345.678-9" required value={formCliente.rut} onChange={(e) => setFormCliente({ ...formCliente, rut: formatearRut(e.target.value) })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.cliente.rut} placeholder="12.345.678-9" required value={formCliente.rut} onChange={(e) => setFormCliente({ ...formCliente, rut: formatearRut(e.target.value) })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Nombre *</label>
-            <input className="input-control" placeholder="Juan" required value={formCliente.nombre} onChange={(e) => setFormCliente({ ...formCliente, nombre: e.target.value })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.cliente.nombre} placeholder="Juan" required value={formCliente.nombre} onChange={(e) => setFormCliente({ ...formCliente, nombre: e.target.value })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Apellido *</label>
-            <input className="input-control" placeholder="Pérez" required value={formCliente.apellido} onChange={(e) => setFormCliente({ ...formCliente, apellido: e.target.value })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.cliente.apellido} placeholder="Pérez" required value={formCliente.apellido} onChange={(e) => setFormCliente({ ...formCliente, apellido: e.target.value })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Teléfono (Obligatorio) *</label>
-            <input className="input-control" placeholder="912345678" required value={formCliente.telefono} onChange={(e) => setFormCliente({ ...formCliente, telefono: limpiarTelefono(e.target.value) })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.cliente.telefono} placeholder="912345678" required value={formCliente.telefono} onChange={(e) => setFormCliente({ ...formCliente, telefono: limpiarTelefono(e.target.value) })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Correo (Opcional)</label>
-            <input type="email" className="input-control" placeholder="correo@ejemplo.cl" value={formCliente.email} onChange={(e) => setFormCliente({ ...formCliente, email: e.target.value })} />
+            <input type="email" className="input-control" maxLength={LIMITES_CAMPOS.cliente.email} placeholder="correo@ejemplo.cl" value={formCliente.email} onChange={(e) => setFormCliente({ ...formCliente, email: e.target.value })} />
           </div>
           <button type="submit" className="btn-primary" style={{ height: '48px', padding: '0 18px' }}>
             Guardar Cliente
@@ -421,19 +427,19 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
                 >
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Nombre *</label>
-                    <input className="input-control" required value={formCliente.nombre} onChange={(e) => setFormCliente({ ...formCliente, nombre: e.target.value })} />
+                    <input className="input-control" maxLength={LIMITES_CAMPOS.cliente.nombre} required value={formCliente.nombre} onChange={(e) => setFormCliente({ ...formCliente, nombre: e.target.value })} />
                   </div>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Apellido *</label>
-                    <input className="input-control" required value={formCliente.apellido} onChange={(e) => setFormCliente({ ...formCliente, apellido: e.target.value })} />
+                    <input className="input-control" maxLength={LIMITES_CAMPOS.cliente.apellido} required value={formCliente.apellido} onChange={(e) => setFormCliente({ ...formCliente, apellido: e.target.value })} />
                   </div>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Teléfono (Obligatorio) *</label>
-                    <input className="input-control" required value={formCliente.telefono} onChange={(e) => setFormCliente({ ...formCliente, telefono: limpiarTelefono(e.target.value) })} />
+                    <input className="input-control" maxLength={LIMITES_CAMPOS.cliente.telefono} required value={formCliente.telefono} onChange={(e) => setFormCliente({ ...formCliente, telefono: limpiarTelefono(e.target.value) })} />
                   </div>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Correo (Opcional)</label>
-                    <input type="email" className="input-control" value={formCliente.email} onChange={(e) => setFormCliente({ ...formCliente, email: e.target.value })} />
+                    <input type="email" className="input-control" maxLength={LIMITES_CAMPOS.cliente.email} value={formCliente.email} onChange={(e) => setFormCliente({ ...formCliente, email: e.target.value })} />
                   </div>
                   <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
                     <button type="button" className="btn-secondary" onClick={() => setEditandoCliente(false)} style={{ height: '36px', padding: '0 12px', fontSize: '12px' }}>

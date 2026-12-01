@@ -1,4 +1,5 @@
 import React from 'react';
+import { LIMITES_CAMPOS } from '../../utils/validaciones';
 
 export default function ModalAgregarRepuesto({
   orden,
@@ -48,6 +49,7 @@ export default function ModalAgregarRepuesto({
               <input
                 type="text"
                 className="input-control"
+                maxLength={LIMITES_CAMPOS.repuesto.nombre_pieza}
                 placeholder="Ej.: Aceite sintético 5W-30 (1 L)"
                 value={nuevoRepuesto.nombre_pieza}
                 onChange={(e) => setNuevoRepuesto({ ...nuevoRepuesto, nombre_pieza: e.target.value })}

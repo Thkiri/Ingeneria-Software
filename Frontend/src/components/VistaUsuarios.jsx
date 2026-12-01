@@ -1,4 +1,4 @@
-import { formatearRut, validarRutChileno } from '../utils/validaciones';
+import { LIMITES_CAMPOS, formatearRut, validarRutChileno } from '../utils/validaciones';
 import React, { useState, useEffect, useCallback } from 'react';
 import { UserPlus, Edit3, Power } from 'lucide-react';
 import {
@@ -190,19 +190,19 @@ export default function VistaUsuarios({ onUsuariosChanged }) {
 
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Usuario (Login) *</label>
-            <input className="input-control" required placeholder="ej: pedro.rojas" value={formData.username} onChange={(e) => setFormData({ ...formData, username: e.target.value })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.usuario.username} required placeholder="ej: pedro.rojas" value={formData.username} onChange={(e) => setFormData({ ...formData, username: e.target.value })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Nombre *</label>
-            <input className="input-control" required placeholder="Pedro" value={formData.first_name} onChange={(e) => setFormData({ ...formData, first_name: e.target.value })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.usuario.first_name} required placeholder="Pedro" value={formData.first_name} onChange={(e) => setFormData({ ...formData, first_name: e.target.value })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Apellido *</label>
-            <input className="input-control" required placeholder="Rojas" value={formData.last_name} onChange={(e) => setFormData({ ...formData, last_name: e.target.value })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.usuario.last_name} required placeholder="Rojas" value={formData.last_name} onChange={(e) => setFormData({ ...formData, last_name: e.target.value })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>RUT</label>
-            <input className="input-control" placeholder="14.555.666-7" value={formData.rut} onChange={(e) => setFormData({ ...formData, rut: formatearRut(e.target.value) })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.usuario.rut} placeholder="14.555.666-7" value={formData.rut} onChange={(e) => setFormData({ ...formData, rut: formatearRut(e.target.value) })} />
           </div>
 
           <div>
@@ -218,6 +218,7 @@ export default function VistaUsuarios({ onUsuariosChanged }) {
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Especialidad (Mecánico)</label>
             <input
               className="input-control"
+              maxLength={LIMITES_CAMPOS.usuario.especialidad}
               disabled={formData.rol !== 'MECANICO'}
               placeholder="Ej: Electricidad e Inyección"
               value={formData.especialidad}
@@ -243,6 +244,7 @@ export default function VistaUsuarios({ onUsuariosChanged }) {
             <input
               type="password"
               className="input-control"
+              maxLength={LIMITES_CAMPOS.usuario.password}
               placeholder={editId ? 'Dejar vacío para mantener' : 'Por defecto: taller2026'}
               value={formData.password}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}

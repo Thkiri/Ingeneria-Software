@@ -1,5 +1,6 @@
 import React from 'react';
 import { Trash2 } from 'lucide-react';
+import { LIMITES_CAMPOS } from '../../utils/validaciones';
 
 export default function TabHorasHombre({
   orden,
@@ -126,6 +127,7 @@ export default function TabHorasHombre({
             <input
               type="text"
               className="input-control"
+              maxLength={LIMITES_CAMPOS.horas.descripcion}
               style={{ height: '40px', fontSize: '13px' }}
               placeholder="Ej.: Cambio de pastillas"
               value={nuevaHora.descripcion}

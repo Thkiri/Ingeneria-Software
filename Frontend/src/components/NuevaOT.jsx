@@ -1,7 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Info, AlertCircle, ArrowLeft } from 'lucide-react';
 import { getClientes, createCliente, getVehiculos, createVehiculo, createOrden, getMecanicos } from '../services/api';
-import { formatearRut, validarRutChileno, limpiarTelefono, validarTelefonoNumerico } from '../utils/validaciones';
+import {
+  LIMITES_CAMPOS,
+  formatearRut,
+  validarRutChileno,
+  limpiarTelefono,
+  validarTelefonoNumerico,
+  limpiarPatente,
+  separarYValidarNombreCompleto,
+} from '../utils/validaciones';
 
 export default function NuevaOT({ onCancel, onSuccess }) {
   const [formData, setFormData] = useState({
@@ -121,6 +129,8 @@ export default function NuevaOT({ onCancel, onSuccess }) {
       setErrorMsg('Por favor completa todos los datos obligatorios del cliente.');
       return;
     }
+    const valNombre = separarYValidarNombreCompleto(formData.nombreCompleto);
+    if (!valNombre.valido) { setErrorMsg(valNombre.mensaje); return; }
     const valRut = validarRutChileno(formData.rut);
     if (!valRut.valido) { setErrorMsg(valRut.mensaje); return; }
     const valTel = validarTelefonoNumerico(formData.telefono);
@@ -133,10 +143,8 @@ export default function NuevaOT({ onCancel, onSuccess }) {
     setLoading(true);
 
     try {
-      // 1. Separar nombre y apellido para el modelo de Django
-      const parts = formData.nombreCompleto.trim().split(' ');
-      const nombre = parts[0] || 'Cliente';
-      const apellido = parts.slice(1).join(' ') || 'General';
+      // 1. Nombre y apellido validados con límites de Django (<= 100 c/u)
+      const { nombre, apellido } = valNombre;
 
       // 2. Buscar o crear Cliente por RUT
       const clientesExistentes = await getClientes(formData.rut.trim());
@@ -274,6 +282,7 @@ export default function NuevaOT({ onCancel, onSuccess }) {
                     type="text"
                     name="nombreCompleto"
                     className="input-control"
+                    maxLength={LIMITES_CAMPOS.cliente.nombreCompleto}
                     placeholder="Ej. María González"
                     value={formData.nombreCompleto}
                     onChange={handleChange}
@@ -287,6 +296,7 @@ export default function NuevaOT({ onCancel, onSuccess }) {
                     type="text"
                     name="rut"
                     className="input-control"
+                    maxLength={LIMITES_CAMPOS.cliente.rut}
                     placeholder="Ej. 12.345.678-5"
                     value={formData.rut}
                     onChange={(e) => handleChange({ target: { name: "rut", value: formatearRut(e.target.value) } })}
@@ -302,6 +312,7 @@ export default function NuevaOT({ onCancel, onSuccess }) {
                     type="text"
                     name="telefono"
                     className="input-control"
+                    maxLength={LIMITES_CAMPOS.cliente.telefono}
                     placeholder="Ej. 912345678"
                     value={formData.telefono}
                     onChange={(e) => handleChange({ target: { name: "telefono", value: limpiarTelefono(e.target.value) } })}
@@ -315,6 +326,7 @@ export default function NuevaOT({ onCancel, onSuccess }) {
                     type="email"
                     name="email"
                     className="input-control"
+                    maxLength={LIMITES_CAMPOS.cliente.email}
                     placeholder="Ej. nombre@correo.cl"
                     value={formData.email}
                     onChange={handleChange}
@@ -368,9 +380,10 @@ export default function NuevaOT({ onCancel, onSuccess }) {
                     type="text"
                     name="patente"
                     className="input-control"
-                    placeholder="Ej. GHKL-45"
+                    maxLength={LIMITES_CAMPOS.vehiculo.patente}
+                    placeholder="Ej. GHKL45"
                     value={formData.patente}
-                    onChange={handleChange}
+                    onChange={(e) => handleChange({ target: { name: "patente", value: limpiarPatente(e.target.value) } })}
                     required
                   />
                 </div>
@@ -381,6 +394,7 @@ export default function NuevaOT({ onCancel, onSuccess }) {
                     type="text"
                     name="marca"
                     className="input-control"
+                    maxLength={LIMITES_CAMPOS.vehiculo.marca}
                     placeholder="Ej. Toyota"
                     value={formData.marca}
                     onChange={handleChange}
@@ -396,6 +410,7 @@ export default function NuevaOT({ onCancel, onSuccess }) {
                     type="text"
                     name="modelo"
                     className="input-control"
+                    maxLength={LIMITES_CAMPOS.vehiculo.modelo}
                     placeholder="Ej. Yaris"
                     value={formData.modelo}
                     onChange={handleChange}

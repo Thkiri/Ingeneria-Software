@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Search, Car, Edit3, Power } from 'lucide-react';
+import { LIMITES_CAMPOS, limpiarPatente } from '../utils/validaciones';
 import {
   getClientes,
   getVehiculos,
@@ -286,15 +287,15 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Patente *</label>
-            <input className="input-control" placeholder="BBCC12" required value={formVehiculo.patente} onChange={(e) => setFormVehiculo({ ...formVehiculo, patente: e.target.value })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.vehiculo.patente} placeholder="BBCC12" required value={formVehiculo.patente} onChange={(e) => setFormVehiculo({ ...formVehiculo, patente: limpiarPatente(e.target.value) })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Marca *</label>
-            <input className="input-control" placeholder="Toyota" required value={formVehiculo.marca} onChange={(e) => setFormVehiculo({ ...formVehiculo, marca: e.target.value })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.vehiculo.marca} placeholder="Toyota" required value={formVehiculo.marca} onChange={(e) => setFormVehiculo({ ...formVehiculo, marca: e.target.value })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Modelo *</label>
-            <input className="input-control" placeholder="Hilux" required value={formVehiculo.modelo} onChange={(e) => setFormVehiculo({ ...formVehiculo, modelo: e.target.value })} />
+            <input className="input-control" maxLength={LIMITES_CAMPOS.vehiculo.modelo} placeholder="Hilux" required value={formVehiculo.modelo} onChange={(e) => setFormVehiculo({ ...formVehiculo, modelo: e.target.value })} />
           </div>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Año / Km *</label>
@@ -456,7 +457,7 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
                 >
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Patente *</label>
-                    <input className="input-control" required value={formVehiculo.patente} onChange={(e) => setFormVehiculo({ ...formVehiculo, patente: e.target.value })} />
+                    <input className="input-control" maxLength={LIMITES_CAMPOS.vehiculo.patente} required value={formVehiculo.patente} onChange={(e) => setFormVehiculo({ ...formVehiculo, patente: limpiarPatente(e.target.value) })} />
                   </div>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Propietario *</label>
@@ -470,11 +471,11 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
                   </div>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Marca *</label>
-                    <input className="input-control" required value={formVehiculo.marca} onChange={(e) => setFormVehiculo({ ...formVehiculo, marca: e.target.value })} />
+                    <input className="input-control" maxLength={LIMITES_CAMPOS.vehiculo.marca} required value={formVehiculo.marca} onChange={(e) => setFormVehiculo({ ...formVehiculo, marca: e.target.value })} />
                   </div>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Modelo *</label>
-                    <input className="input-control" required value={formVehiculo.modelo} onChange={(e) => setFormVehiculo({ ...formVehiculo, modelo: e.target.value })} />
+                    <input className="input-control" maxLength={LIMITES_CAMPOS.vehiculo.modelo} required value={formVehiculo.modelo} onChange={(e) => setFormVehiculo({ ...formVehiculo, modelo: e.target.value })} />
                   </div>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Año *</label>
