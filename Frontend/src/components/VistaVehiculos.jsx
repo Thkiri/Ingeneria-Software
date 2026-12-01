@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, Car, Edit3 } from 'lucide-react';
+import { Search, Car, Edit3, Power } from 'lucide-react';
 import {
   getClientes,
   getVehiculos,
   createVehiculo,
   updateVehiculo,
+  deleteVehiculo,
 } from '../services/api';
 
 const BADGE_MAP = {
@@ -18,15 +19,19 @@ const BADGE_MAP = {
   CAN: { label: 'Cancelada' },
 };
 
-export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
+export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT, onDataChanged }) {
   const [searchVehiculo, setSearchVehiculo] = useState('');
   const [vehiculos, setVehiculos] = useState([]);
   const [clientes, setClientes] = useState([]);
   const [vehiculoActivoId, setVehiculoActivoId] = useState(null);
   const [crudMsg, setCrudMsg] = useState(null);
+  const [togglingActivo, setTogglingActivo] = useState(false);
 
   const [showNuevoVehiculo, setShowNuevoVehiculo] = useState(false);
   const [editandoVehiculo, setEditandoVehiculo] = useState(false);
+
+  const puedeGestionarEstado =
+    !usuarioActual || ['JEFE_TALLER', 'RECEPCIONISTA'].includes(usuarioActual.rol);
 
   const [formVehiculo, setFormVehiculo] = useState({
     patente: '',
@@ -42,13 +47,13 @@ export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
       const [vehiculosData, clientesData] = await Promise.all([getVehiculos(), getClientes()]);
       setVehiculos(vehiculosData);
       setClientes(clientesData);
-      if (vehiculosData.length > 0 && !vehiculoActivoId) {
-        setVehiculoActivoId(vehiculosData[0].id);
+      if (vehiculosData.length > 0) {
+        setVehiculoActivoId((prev) => prev ?? vehiculosData[0].id);
       }
     } catch (err) {
       console.error('Error cargando vehículos:', err);
     }
-  }, [vehiculoActivoId]);
+  }, []);
 
   useEffect(() => {
     recargarDatos();
@@ -67,6 +72,12 @@ export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
 
   const vehiculoSeleccionado =
     filteredVehiculos.find((v) => v.id === vehiculoActivoId) || filteredVehiculos[0] || null;
+
+  const clientesActivos = clientes.filter((c) => c.activo !== false);
+
+  const clientesParaEdicion = vehiculoSeleccionado
+    ? clientes.filter((c) => c.activo !== false || c.id === vehiculoSeleccionado.cliente)
+    : clientesActivos;
 
   const ordenesDelVehiculo = vehiculoSeleccionado
     ? ordenes.filter((o) => o.vehiculo === vehiculoSeleccionado.id)
@@ -134,10 +145,38 @@ export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
         cliente: Number(formVehiculo.cliente),
       });
       await recargarDatos();
+      if (onDataChanged) onDataChanged();
       setEditandoVehiculo(false);
       setCrudMsg({ type: 'ok', text: 'Ficha del vehículo actualizada correctamente.' });
     } catch (err) {
       setCrudMsg({ type: 'error', text: err.message || 'Error al actualizar el vehículo.' });
+    }
+  };
+
+  const handleToggleActivoVehiculo = async () => {
+    if (!vehiculoSeleccionado || !puedeGestionarEstado) return;
+    setCrudMsg(null);
+    setTogglingActivo(true);
+    try {
+      const estaActivo = vehiculoSeleccionado.activo !== false;
+      if (estaActivo) {
+        await deleteVehiculo(vehiculoSeleccionado.id);
+      } else {
+        await updateVehiculo(vehiculoSeleccionado.id, { activo: true });
+      }
+      await recargarDatos();
+      setVehiculoActivoId(vehiculoSeleccionado.id);
+      if (onDataChanged) onDataChanged();
+      setCrudMsg({
+        type: 'ok',
+        text: estaActivo
+          ? `Vehículo ${vehiculoSeleccionado.patente} deshabilitado. No aparecerá en Nueva OT, pero su ficha e historial permanecen visibles.`
+          : `Vehículo ${vehiculoSeleccionado.patente} reactivado correctamente.`,
+      });
+    } catch (err) {
+      setCrudMsg({ type: 'error', text: err.message || 'No se pudo actualizar el estado del vehículo.' });
+    } finally {
+      setTogglingActivo(false);
     }
   };
 
@@ -195,7 +234,7 @@ export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
                 modelo: '',
                 anio: new Date().getFullYear(),
                 kilometraje: 0,
-                cliente: clientes[0]?.id ?? '',
+                cliente: clientesActivos[0]?.id ?? '',
               });
             }}
             style={{ height: '48px', padding: '0 16px', fontWeight: 600 }}
@@ -238,7 +277,7 @@ export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
               onChange={(e) => setFormVehiculo({ ...formVehiculo, cliente: e.target.value })}
             >
               <option value="">Seleccionar cliente...</option>
-              {clientes.map((c) => (
+              {clientesActivos.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.nombre_completo} ({c.rut})
                 </option>
@@ -291,6 +330,7 @@ export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {filteredVehiculos.map((v) => {
               const isSelected = vehiculoSeleccionado?.id === v.id;
+              const estaActivo = v.activo !== false;
               return (
                 <div
                   key={v.id}
@@ -302,12 +342,28 @@ export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
                     padding: '14px 16px',
                     borderRadius: '8px',
                     cursor: 'pointer',
-                    background: isSelected ? '#EFF6FF' : '#F8FAFC',
-                    border: isSelected ? '1px solid #BFDBFE' : '1px solid #F1F5F9',
+                    background: isSelected ? '#EFF6FF' : estaActivo ? '#F8FAFC' : '#FEF2F2',
+                    border: isSelected ? '1px solid #BFDBFE' : estaActivo ? '1px solid #F1F5F9' : '1px solid #FECACA',
+                    opacity: estaActivo ? 1 : 0.85,
                   }}
                 >
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
-                    {v.patente} · {v.marca} {v.modelo} ({v.anio})
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                      {v.patente} · {v.marca} {v.modelo} ({v.anio})
+                    </div>
+                    <span
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        background: estaActivo ? '#DCFCE7' : '#FEE2E2',
+                        color: estaActivo ? '#166534' : '#991B1B',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {estaActivo ? 'Activo' : 'Deshabilitado'}
+                    </span>
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
                     Propietario: {v.cliente_detalle?.nombre_completo || 'Sin propietario'} · {(v.kilometraje || 0).toLocaleString('es-CL')} km
@@ -327,25 +383,62 @@ export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
         }}>
           {vehiculoSeleccionado ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
                 <div>
-                  <h3 style={{ fontSize: '22px', fontWeight: 700, color: '#0F172A' }}>
-                    {vehiculoSeleccionado.patente} · {vehiculoSeleccionado.marca} {vehiculoSeleccionado.modelo}
-                  </h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <h3 style={{ fontSize: '22px', fontWeight: 700, color: '#0F172A' }}>
+                      {vehiculoSeleccionado.patente} · {vehiculoSeleccionado.marca} {vehiculoSeleccionado.modelo}
+                    </h3>
+                    <span
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        background: vehiculoSeleccionado.activo !== false ? '#DCFCE7' : '#FEE2E2',
+                        color: vehiculoSeleccionado.activo !== false ? '#166534' : '#991B1B',
+                      }}
+                    >
+                      {vehiculoSeleccionado.activo !== false ? 'Activo' : 'Deshabilitado'}
+                    </span>
+                  </div>
                   <p style={{ fontSize: '13px', color: '#64748B', marginTop: '4px' }}>
                     Año {vehiculoSeleccionado.anio} · {(vehiculoSeleccionado.kilometraje || 0).toLocaleString('es-CL')} km
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={handleIniciarEdicionVehiculo}
-                  style={{ height: '36px', padding: '0 12px', fontSize: '12px', fontWeight: 600 }}
-                >
-                  <Edit3 size={14} />
-                  <span>Editar Vehículo</span>
-                </button>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleIniciarEdicionVehiculo}
+                    style={{ height: '36px', padding: '0 12px', fontSize: '12px', fontWeight: 600 }}
+                  >
+                    <Edit3 size={14} />
+                    <span>Editar Vehículo</span>
+                  </button>
+
+                  {puedeGestionarEstado && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={togglingActivo}
+                      onClick={handleToggleActivoVehiculo}
+                      style={{
+                        height: '36px',
+                        padding: '0 12px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        borderColor: vehiculoSeleccionado.activo !== false ? '#FECACA' : '#BBF7D0',
+                        color: vehiculoSeleccionado.activo !== false ? '#991B1B' : '#166534',
+                        background: vehiculoSeleccionado.activo !== false ? '#FEF2F2' : '#ECFDF5',
+                      }}
+                    >
+                      <Power size={14} />
+                      <span>{vehiculoSeleccionado.activo !== false ? 'Deshabilitar' : 'Reactivar'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {editandoVehiculo ? (
@@ -368,9 +461,9 @@ export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>Propietario *</label>
                     <select className="input-control" required value={formVehiculo.cliente} onChange={(e) => setFormVehiculo({ ...formVehiculo, cliente: e.target.value })}>
-                      {clientes.map((c) => (
+                      {clientesParaEdicion.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.nombre_completo} ({c.rut})
+                          {c.nombre_completo} ({c.rut}){c.activo === false ? ' — Deshabilitado' : ''}
                         </option>
                       ))}
                     </select>
@@ -406,7 +499,25 @@ export default function VistaVehiculos({ ordenes = [], onNuevaOT }) {
                     Propietario actual
                   </h4>
                   <div style={{ fontSize: '13px', color: '#334155', lineHeight: '1.8' }}>
-                    <div><span style={{ color: '#64748B' }}>Cliente:</span> <strong>{vehiculoSeleccionado.cliente_detalle?.nombre_completo || 'Sin propietario'}</strong></div>
+                    <div>
+                      <span style={{ color: '#64748B' }}>Cliente:</span>{' '}
+                      <strong>{vehiculoSeleccionado.cliente_detalle?.nombre_completo || 'Sin propietario'}</strong>
+                      {vehiculoSeleccionado.cliente_detalle?.activo === false && (
+                        <span
+                          style={{
+                            marginLeft: '8px',
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            background: '#FEE2E2',
+                            color: '#991B1B',
+                          }}
+                        >
+                          Deshabilitado
+                        </span>
+                      )}
+                    </div>
                     <div><span style={{ color: '#64748B' }}>RUT:</span> {vehiculoSeleccionado.cliente_detalle?.rut || '—'}</div>
                     <div><span style={{ color: '#64748B' }}>Teléfono:</span> {vehiculoSeleccionado.cliente_detalle?.telefono || '—'}</div>
                   </div>

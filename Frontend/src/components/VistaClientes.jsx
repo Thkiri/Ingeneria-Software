@@ -1,11 +1,12 @@
 import { formatearRut, validarRutChileno, limpiarTelefono, validarTelefonoNumerico } from '../utils/validaciones';
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, Plus, Edit3 } from 'lucide-react';
+import { Search, Plus, Edit3, Power } from 'lucide-react';
 import {
   getClientes,
   getVehiculos,
   createCliente,
   updateCliente,
+  deleteCliente,
 } from '../services/api';
 
 const BADGE_MAP = {
@@ -19,15 +20,19 @@ const BADGE_MAP = {
   CAN: { label: 'Cancelada' },
 };
 
-export default function VistaClientes({ ordenes = [], onNuevaOT }) {
+export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, onDataChanged }) {
   const [searchCliente, setSearchCliente] = useState('');
   const [clientes, setClientes] = useState([]);
   const [vehiculos, setVehiculos] = useState([]);
   const [clienteActivoId, setClienteActivoId] = useState(null);
   const [crudMsg, setCrudMsg] = useState(null);
+  const [togglingActivo, setTogglingActivo] = useState(false);
 
   const [showNuevoCliente, setShowNuevoCliente] = useState(false);
   const [editandoCliente, setEditandoCliente] = useState(false);
+
+  const puedeGestionarEstado =
+    !usuarioActual || ['JEFE_TALLER', 'RECEPCIONISTA'].includes(usuarioActual.rol);
 
   const [formCliente, setFormCliente] = useState({
     rut: '',
@@ -42,13 +47,13 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
       const [clientesData, vehiculosData] = await Promise.all([getClientes(), getVehiculos()]);
       setClientes(clientesData);
       setVehiculos(vehiculosData);
-      if (clientesData.length > 0 && !clienteActivoId) {
-        setClienteActivoId(clientesData[0].id);
+      if (clientesData.length > 0) {
+        setClienteActivoId((prev) => prev ?? clientesData[0].id);
       }
     } catch (err) {
       console.error('Error cargando clientes:', err);
     }
-  }, [clienteActivoId]);
+  }, []);
 
   useEffect(() => {
     recargarDatos();
@@ -126,10 +131,38 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
         email: formCliente.email.trim(),
       });
       await recargarDatos();
+      if (onDataChanged) onDataChanged();
       setEditandoCliente(false);
       setCrudMsg({ type: 'ok', text: 'Datos del cliente actualizados correctamente.' });
     } catch (err) {
       setCrudMsg({ type: 'error', text: err.message || 'Error al actualizar el cliente.' });
+    }
+  };
+
+  const handleToggleActivoCliente = async () => {
+    if (!clienteSeleccionado || !puedeGestionarEstado) return;
+    setCrudMsg(null);
+    setTogglingActivo(true);
+    try {
+      const estaActivo = clienteSeleccionado.activo !== false;
+      if (estaActivo) {
+        await deleteCliente(clienteSeleccionado.id);
+      } else {
+        await updateCliente(clienteSeleccionado.id, { activo: true });
+      }
+      await recargarDatos();
+      setClienteActivoId(clienteSeleccionado.id);
+      if (onDataChanged) onDataChanged();
+      setCrudMsg({
+        type: 'ok',
+        text: estaActivo
+          ? `Cliente ${clienteSeleccionado.nombre_completo} deshabilitado. No aparecerá en Nueva OT, pero su ficha e historial permanecen visibles.`
+          : `Cliente ${clienteSeleccionado.nombre_completo} reactivado correctamente.`,
+      });
+    } catch (err) {
+      setCrudMsg({ type: 'error', text: err.message || 'No se pudo actualizar el estado del cliente.' });
+    } finally {
+      setTogglingActivo(false);
     }
   };
 
@@ -262,6 +295,7 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
             {filteredClientes.map((cli) => {
               const isSelected = clienteSeleccionado?.id === cli.id;
               const autosCli = vehiculos.filter((v) => v.cliente === cli.id);
+              const estaActivo = cli.activo !== false;
               return (
                 <div
                   key={cli.id}
@@ -273,12 +307,28 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
                     padding: '14px 16px',
                     borderRadius: '8px',
                     cursor: 'pointer',
-                    background: isSelected ? '#EFF6FF' : '#F8FAFC',
-                    border: isSelected ? '1px solid #BFDBFE' : '1px solid #F1F5F9',
+                    background: isSelected ? '#EFF6FF' : estaActivo ? '#F8FAFC' : '#FEF2F2',
+                    border: isSelected ? '1px solid #BFDBFE' : estaActivo ? '1px solid #F1F5F9' : '1px solid #FECACA',
+                    opacity: estaActivo ? 1 : 0.85,
                   }}
                 >
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
-                    {cli.nombre_completo}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                      {cli.nombre_completo}
+                    </div>
+                    <span
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        background: estaActivo ? '#DCFCE7' : '#FEE2E2',
+                        color: estaActivo ? '#166534' : '#991B1B',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {estaActivo ? 'Activo' : 'Deshabilitado'}
+                    </span>
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
                     {cli.rut} · {cli.telefono} · {autosCli.length} {autosCli.length === 1 ? 'vehículo' : 'vehículos'}
@@ -298,25 +348,62 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
         }}>
           {clienteSeleccionado ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
                 <div>
-                  <h3 style={{ fontSize: '22px', fontWeight: 700, color: '#0F172A' }}>
-                    {clienteSeleccionado.nombre_completo}
-                  </h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <h3 style={{ fontSize: '22px', fontWeight: 700, color: '#0F172A' }}>
+                      {clienteSeleccionado.nombre_completo}
+                    </h3>
+                    <span
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        background: clienteSeleccionado.activo !== false ? '#DCFCE7' : '#FEE2E2',
+                        color: clienteSeleccionado.activo !== false ? '#166534' : '#991B1B',
+                      }}
+                    >
+                      {clienteSeleccionado.activo !== false ? 'Activo' : 'Deshabilitado'}
+                    </span>
+                  </div>
                   <p style={{ fontSize: '13px', color: '#64748B', marginTop: '4px' }}>
                     RUT {clienteSeleccionado.rut}
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={handleIniciarEdicionCliente}
-                  style={{ height: '36px', padding: '0 12px', fontSize: '12px', fontWeight: 600 }}
-                >
-                  <Edit3 size={14} />
-                  <span>Editar Cliente</span>
-                </button>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleIniciarEdicionCliente}
+                    style={{ height: '36px', padding: '0 12px', fontSize: '12px', fontWeight: 600 }}
+                  >
+                    <Edit3 size={14} />
+                    <span>Editar Cliente</span>
+                  </button>
+
+                  {puedeGestionarEstado && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={togglingActivo}
+                      onClick={handleToggleActivoCliente}
+                      style={{
+                        height: '36px',
+                        padding: '0 12px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        borderColor: clienteSeleccionado.activo !== false ? '#FECACA' : '#BBF7D0',
+                        color: clienteSeleccionado.activo !== false ? '#991B1B' : '#166534',
+                        background: clienteSeleccionado.activo !== false ? '#FEF2F2' : '#ECFDF5',
+                      }}
+                    >
+                      <Power size={14} />
+                      <span>{clienteSeleccionado.activo !== false ? 'Deshabilitar' : 'Reactivar'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {editandoCliente ? (
@@ -378,18 +465,33 @@ export default function VistaClientes({ ordenes = [], onNuevaOT }) {
                   {autosDelCliente.map((auto) => {
                     const ultimaOT = ordenes.find((o) => o.vehiculo === auto.id);
                     const estadoInfo = ultimaOT ? (BADGE_MAP[ultimaOT.estado] || BADGE_MAP.ING) : null;
+                    const autoActivo = auto.activo !== false;
                     return (
                       <div
                         key={auto.id}
                         style={{
-                          background: '#F8FAFC',
-                          border: '1px solid #E2E8F0',
+                          background: autoActivo ? '#F8FAFC' : '#FEF2F2',
+                          border: autoActivo ? '1px solid #E2E8F0' : '1px solid #FECACA',
                           borderRadius: '10px',
                           padding: '14px 18px',
                         }}
                       >
-                        <div style={{ fontSize: '15px', fontWeight: 700, color: '#0F172A' }}>
-                          {auto.patente} · {auto.marca} {auto.modelo} ({auto.anio})
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                          <div style={{ fontSize: '15px', fontWeight: 700, color: '#0F172A' }}>
+                            {auto.patente} · {auto.marca} {auto.modelo} ({auto.anio})
+                          </div>
+                          <span
+                            style={{
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              background: autoActivo ? '#DCFCE7' : '#FEE2E2',
+                              color: autoActivo ? '#166534' : '#991B1B',
+                            }}
+                          >
+                            {autoActivo ? 'Activo' : 'Deshabilitado'}
+                          </span>
                         </div>
                         <div style={{ fontSize: '12px', color: '#475569', marginTop: '4px' }}>
                           {(auto.kilometraje || 0).toLocaleString('es-CL')} km ·{' '}

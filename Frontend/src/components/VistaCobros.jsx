@@ -1,5 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { FileText, Search } from 'lucide-react';
+import {
+  FILTRO_FECHA_INICIAL,
+  cumpleFiltroFechaChile,
+  tieneFiltroFechaActivo,
+  obtenerEtiquetaPeriodo,
+} from '../utils/fechasChile';
+import { SelectFechaIngreso, PanelFechaDetalle } from './FiltroFechaControles';
 
 const ESTADOS_FILTRO = [
   { code: 'ING', label: 'Ingresada' },
@@ -12,28 +19,22 @@ const ESTADOS_FILTRO = [
   { code: 'CAN', label: 'Cancelada' },
 ];
 
-function cumpleFiltroFecha(fechaStr, filtroFecha) {
-  if (filtroFecha === 'todas' || !fechaStr) return true;
-  const hoy = new Date();
-  hoy.setHours(0, 0, 0, 0);
-  const [y, m, d] = fechaStr.split('-').map(Number);
-  if (!y || !m || !d) return true;
-  const fechaOrden = new Date(y, m - 1, d);
-  const diffDias = Math.floor((hoy - fechaOrden) / (1000 * 60 * 60 * 24));
-  if (filtroFecha === 'hoy') return diffDias === 0;
-  if (filtroFecha === 'semana') return diffDias >= 0 && diffDias <= 7;
-  if (filtroFecha === 'mes') return diffDias >= 0 && diffDias <= 30;
-  return true;
-}
-
-export default function VistaCobros({ ordenes = [], onSelectOrden }) {
+export default function VistaCobros({
+  ordenes = [],
+  filtroFecha: filtroFechaProp,
+  onChangeFiltroFecha,
+  onSelectOrden,
+}) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedEstado, setSelectedEstado] = useState('');
   const [selectedCliente, setSelectedCliente] = useState('');
-  const [filtroFecha, setFiltroFecha] = useState('todas');
+  const [filtroFechaLocal, setFiltroFechaLocal] = useState(FILTRO_FECHA_INICIAL);
   const [ordenActivaNum, setOrdenActivaNum] = useState(
     ordenes.length > 0 ? ordenes[0].numero : null
   );
+
+  const filtroFecha = filtroFechaProp ?? filtroFechaLocal;
+  const setFiltroFecha = onChangeFiltroFecha || setFiltroFechaLocal;
 
   const clientesUnicos = useMemo(() => {
     const mapa = new Map();
@@ -56,9 +57,11 @@ export default function VistaCobros({ ordenes = [], onSelectOrden }) {
     }
     if (selectedEstado && o.estado !== selectedEstado) return false;
     if (selectedCliente && String(o.cliente) !== String(selectedCliente)) return false;
-    if (!cumpleFiltroFecha(o.fecha_ingreso, filtroFecha)) return false;
+    if (!cumpleFiltroFechaChile(o.fecha_ingreso, filtroFecha)) return false;
     return true;
   });
+
+  const totalPeriodo = filteredOrdenes.reduce((acc, o) => acc + (Number(o.total_a_pagar) || 0), 0);
 
   const ordenSeleccionada =
     filteredOrdenes.find((o) => o.numero === ordenActivaNum) || filteredOrdenes[0] || null;
@@ -67,7 +70,7 @@ export default function VistaCobros({ ordenes = [], onSelectOrden }) {
     setSearchTerm('');
     setSelectedEstado('');
     setSelectedCliente('');
-    setFiltroFecha('todas');
+    setFiltroFecha(FILTRO_FECHA_INICIAL);
   };
 
   const formatCLP = (val) => {
@@ -130,25 +133,15 @@ export default function VistaCobros({ ordenes = [], onSelectOrden }) {
           </select>
         </div>
 
-        <div className="filter-group">
-          <label>Fecha de ingreso</label>
-          <select
-            className="input-control"
-            value={filtroFecha}
-            onChange={(e) => setFiltroFecha(e.target.value)}
-          >
-            <option value="todas">Todas las fechas</option>
-            <option value="hoy">Hoy</option>
-            <option value="semana">Últimos 7 días</option>
-            <option value="mes">Últimos 30 días</option>
-          </select>
-        </div>
+        <SelectFechaIngreso filtroFecha={filtroFecha} onChange={setFiltroFecha} />
 
         <div>
           <button className="btn-clear-filters" onClick={limpiarFiltros}>
             Limpiar filtros
           </button>
         </div>
+
+        <PanelFechaDetalle filtroFecha={filtroFecha} onChange={setFiltroFecha} />
       </div>
 
       <div style={{
@@ -164,9 +157,15 @@ export default function VistaCobros({ ordenes = [], onSelectOrden }) {
           border: '1px solid var(--border-color)',
           padding: '22px'
         }}>
-          <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '14px' }}>
-            Órdenes encontradas ({filteredOrdenes.length} de {ordenes.length})
-          </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' }}>
+            <h3 style={{ fontSize: '16px', fontWeight: 700 }}>
+              Órdenes encontradas ({filteredOrdenes.length} de {ordenes.length})
+            </h3>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>
+              {tieneFiltroFechaActivo(filtroFecha) ? `${obtenerEtiquetaPeriodo(filtroFecha)} · ` : ''}
+              Total: {formatCLP(totalPeriodo)} CLP
+            </span>
+          </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {filteredOrdenes.map((o) => {
@@ -212,7 +211,7 @@ export default function VistaCobros({ ordenes = [], onSelectOrden }) {
         </div>
 
         {/* Liquidación Estructurada (consideraciones_negocio.md) */}
-        {ordenSeleccionada && (
+        {ordenSeleccionada ? (
           <div style={{
             background: '#FFFFFF',
             borderRadius: '12px',
@@ -376,6 +375,18 @@ export default function VistaCobros({ ordenes = [], onSelectOrden }) {
                 <span>Ver / Editar Detalle de la OT</span>
               </button>
             </div>
+          </div>
+        ) : (
+          <div style={{
+            background: '#FFFFFF',
+            borderRadius: '12px',
+            border: '1px solid var(--border-color)',
+            padding: '32px 28px',
+            textAlign: 'center',
+            color: '#64748B',
+            fontSize: '14px',
+          }}>
+            No hay órdenes para el período y filtros seleccionados.
           </div>
         )}
       </div>

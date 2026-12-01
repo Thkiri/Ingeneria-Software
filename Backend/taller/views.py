@@ -1,8 +1,10 @@
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.db.models import F, Q
+from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -206,6 +208,9 @@ class OrdenTrabajoViewSet(viewsets.ModelViewSet):
       - ?cliente=<id>
       - ?vehiculo=<id>
       - ?mecanico=<id>
+      - ?periodo=todas / hoy / semana / semana_anterior / mes / mes_especifico / rango
+      - ?mes=YYYY-MM (para mes específico)
+      - ?fecha_desde=YYYY-MM-DD y ?fecha_hasta=YYYY-MM-DD (para rango o fecha exacta)
       - ?search=<texto> (busca en número OT, patente, cliente)
     """
     serializer_class = OrdenTrabajoSerializer
@@ -231,7 +236,46 @@ class OrdenTrabajoViewSet(viewsets.ModelViewSet):
 
         mecanico_id = self.request.query_params.get('mecanico')
         if mecanico_id:
-            queryset = queryset.filter(mecanico_asignado_id=mecanico_id)
+            queryset = queryset.filter(Q(mecanico_asignado_id=mecanico_id) | Q(segundo_mecanico_id=mecanico_id))
+
+        periodo = (self.request.query_params.get('periodo') or '').strip().lower()
+        mes_param = (self.request.query_params.get('mes') or '').strip()
+        fecha_desde_param = (self.request.query_params.get('fecha_desde') or '').strip()
+        fecha_hasta_param = (self.request.query_params.get('fecha_hasta') or '').strip()
+
+        if periodo and periodo != 'todas':
+            hoy = timezone.localdate()
+            if periodo == 'hoy':
+                queryset = queryset.filter(fecha_ingreso=hoy)
+            elif periodo == 'semana':
+                inicio_semana = hoy - timedelta(days=hoy.weekday())
+                fin_semana = inicio_semana + timedelta(days=6)
+                queryset = queryset.filter(fecha_ingreso__range=(inicio_semana, fin_semana))
+            elif periodo == 'semana_anterior':
+                inicio_semana = hoy - timedelta(days=hoy.weekday() + 7)
+                fin_semana = inicio_semana + timedelta(days=6)
+                queryset = queryset.filter(fecha_ingreso__range=(inicio_semana, fin_semana))
+            elif periodo == 'mes':
+                queryset = queryset.filter(fecha_ingreso__year=hoy.year, fecha_ingreso__month=hoy.month)
+
+        if mes_param and len(mes_param) == 7 and '-' in mes_param:
+            anio_str, mes_str = mes_param.split('-', 1)
+            if anio_str.isdigit() and mes_str.isdigit():
+                anio_val, mes_val = int(anio_str), int(mes_str)
+                if 1 <= mes_val <= 12:
+                    queryset = queryset.filter(fecha_ingreso__year=anio_val, fecha_ingreso__month=mes_val)
+
+        if fecha_desde_param:
+            try:
+                queryset = queryset.filter(fecha_ingreso__gte=date.fromisoformat(fecha_desde_param))
+            except ValueError:
+                pass
+
+        if fecha_hasta_param:
+            try:
+                queryset = queryset.filter(fecha_ingreso__lte=date.fromisoformat(fecha_hasta_param))
+            except ValueError:
+                pass
 
         search = self.request.query_params.get('search', '').strip()
         if search:

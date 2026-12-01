@@ -27,7 +27,11 @@ export default function NuevaOT({ onCancel, onSuccess }) {
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    Promise.all([getMecanicos(), getClientes(), getVehiculos()])
+    Promise.all([
+      getMecanicos(),
+      getClientes('', { soloActivos: true }),
+      getVehiculos(null, '', { soloActivos: true }),
+    ])
       .then(([mecanicosData, clientesData, vehiculosData]) => {
         setMecanicos(mecanicosData);
         setClientesList(clientesData);
@@ -153,6 +157,10 @@ export default function NuevaOT({ onCancel, onSuccess }) {
       let vehiculo = vehiculosExistentes.find(v => v.patente.toUpperCase() === formData.patente.trim().toUpperCase());
 
       if (!vehiculo) {
+        if (cliente.activo === false) {
+          setErrorMsg(`El cliente ${cliente.nombre_completo || cliente.rut} se encuentra deshabilitado. Reactívalo en Clientes antes de crear una OT.`);
+          return;
+        }
         vehiculo = await createVehiculo({
           patente: formData.patente.trim().toUpperCase(),
           marca: formData.marca.trim(),
@@ -343,7 +351,7 @@ export default function NuevaOT({ onCancel, onSuccess }) {
                     </select>
                   ) : (
                     <div style={{ fontSize: '12px', color: '#64748B', marginTop: '6px' }}>
-                      Este cliente no tiene vehículos registrados. Completa los campos de abajo para registrar uno manualmente.
+                      Este cliente no tiene vehículos activos registrados. Completa los campos de abajo para registrar uno manualmente.
                     </div>
                   )
                 ) : (

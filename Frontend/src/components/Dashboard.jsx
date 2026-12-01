@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
-import { Plus, Search, User, Calendar, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Plus, Search, User, AlertTriangle, RefreshCw } from 'lucide-react';
+import {
+  FILTRO_FECHA_INICIAL,
+  cumpleFiltroFechaChile,
+  tieneFiltroFechaActivo,
+  obtenerEtiquetaPeriodo,
+  obtenerHoraActualChile,
+} from '../utils/fechasChile';
+import { SelectFechaIngreso, PanelFechaDetalle } from './FiltroFechaControles';
 
 const ESTADOS_COLUMNAS = [
   { code: 'ING', title: 'Ingresada', barColor: 'var(--badge-ing-bar)', badgeClass: 'badge-ing' },
@@ -14,6 +22,8 @@ const ESTADOS_COLUMNAS = [
 export default function Dashboard({
   ordenes = [],
   mecanicos = [],
+  filtroFecha: filtroFechaProp,
+  onChangeFiltroFecha,
   onNuevaOT,
   onSelectOrden,
   onReload,
@@ -21,23 +31,37 @@ export default function Dashboard({
 }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedMecanico, setSelectedMecanico] = useState('');
-  const [filtroFecha, setFiltroFecha] = useState('todas');
+  const [filtroFechaLocal, setFiltroFechaLocal] = useState(FILTRO_FECHA_INICIAL);
 
-  // Filtrado reactivo en el cliente
+  const filtroFecha = filtroFechaProp ?? filtroFechaLocal;
+  const setFiltroFecha = onChangeFiltroFecha || setFiltroFechaLocal;
+
+  // Filtrado reactivo en el cliente (combinado: búsqueda + mecánico + fecha de ingreso en hora de Chile)
   const filteredOrdenes = ordenes.filter((o) => {
     // 1. Filtro texto de búsqueda
     if (searchTerm.trim()) {
       const q = searchTerm.toLowerCase().trim();
-      const numMatch = String(o.numero).includes(q);
+      const numMatch = String(o.numero).includes(q) || (o.codigo_ot || '').toLowerCase().includes(q);
       const patenteMatch = o.vehiculo_detalle?.patente?.toLowerCase().includes(q);
       const clienteMatch = o.cliente_detalle?.nombre_completo?.toLowerCase().includes(q);
+      const rutMatch = o.cliente_detalle?.rut?.toLowerCase().includes(q);
       const marcaMatch = o.vehiculo_detalle?.marca?.toLowerCase().includes(q);
-      if (!numMatch && !patenteMatch && !clienteMatch && !marcaMatch) return false;
+      const modeloMatch = o.vehiculo_detalle?.modelo?.toLowerCase().includes(q);
+      if (!numMatch && !patenteMatch && !clienteMatch && !rutMatch && !marcaMatch && !modeloMatch) {
+        return false;
+      }
     }
 
-    // 2. Filtro mecánico asignado
+    // 2. Filtro mecánico asignado (principal o apoyo)
     if (selectedMecanico) {
-      if (String(o.mecanico_asignado) !== String(selectedMecanico)) return false;
+      const esPrincipal = String(o.mecanico_asignado) === String(selectedMecanico);
+      const esApoyo = String(o.segundo_mecanico) === String(selectedMecanico);
+      if (!esPrincipal && !esApoyo) return false;
+    }
+
+    // 3. Filtro por fecha de ingreso en hora de Chile (America/Santiago)
+    if (!cumpleFiltroFechaChile(o.fecha_ingreso, filtroFecha)) {
+      return false;
     }
 
     return true;
@@ -46,20 +70,19 @@ export default function Dashboard({
   const limpiarFiltros = () => {
     setSearchTerm('');
     setSelectedMecanico('');
-    setFiltroFecha('todas');
+    setFiltroFecha(FILTRO_FECHA_INICIAL);
   };
 
-  // Contadores para el subtítulo del Dashboard
-  const enProceso = ordenes.filter(o => ['ING', 'DIA', 'ESP', 'REP', 'CAL'].includes(o.estado)).length;
-  const listas = ordenes.filter(o => o.estado === 'LST').length;
-  const entregadas = ordenes.filter(o => o.estado === 'ENT').length;
-  const esperaRepuestos = ordenes.filter(o => o.estado === 'ESP');
+  // Tablero y contadores calculados sobre exactamente el mismo conjunto filtrado
+  const ordenesTablero = filteredOrdenes.filter((o) =>
+    ESTADOS_COLUMNAS.some((col) => col.code === o.estado)
+  );
+  const enProceso = ordenesTablero.filter(o => ['ING', 'DIA', 'ESP', 'REP', 'CAL'].includes(o.estado)).length;
+  const listas = ordenesTablero.filter(o => o.estado === 'LST').length;
+  const entregadas = ordenesTablero.filter(o => o.estado === 'ENT').length;
+  const esperaRepuestos = ordenesTablero.filter(o => o.estado === 'ESP');
 
-  const horaActual = new Date().toLocaleTimeString('es-CL', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  const horaActual = obtenerHoraActualChile();
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
@@ -110,35 +133,27 @@ export default function Dashboard({
           </select>
         </div>
 
-        <div className="filter-group">
-          <label>Fecha de ingreso</label>
-          <select
-            className="input-control"
-            value={filtroFecha}
-            onChange={(e) => setFiltroFecha(e.target.value)}
-          >
-            <option value="todas">Todas las fechas</option>
-            <option value="hoy">Hoy</option>
-            <option value="semana">Esta semana</option>
-          </select>
-        </div>
+        <SelectFechaIngreso filtroFecha={filtroFecha} onChange={setFiltroFecha} />
 
         <div>
           <button className="btn-clear-filters" onClick={limpiarFiltros}>
             Limpiar filtros
           </button>
         </div>
+
+        <PanelFechaDetalle filtroFecha={filtroFecha} onChange={setFiltroFecha} />
       </div>
 
       {/* Meta del Tablero */}
       <div className="board-meta">
         <span className="count-label">
-          Órdenes de trabajo ({filteredOrdenes.length} en el tablero)
+          Órdenes de trabajo ({ordenesTablero.length} en el tablero)
+          {tieneFiltroFechaActivo(filtroFecha) ? ` · Período: ${obtenerEtiquetaPeriodo(filtroFecha)}` : ''}
         </span>
 
         <div className="sync-indicator">
           <span className="status-dot" />
-          <span>Actualizado a las {horaActual}</span>
+          <span>Actualizado a las {horaActual} (Hora de Chile)</span>
           <button
             onClick={onReload}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}
@@ -152,7 +167,7 @@ export default function Dashboard({
       {/* Tablero Kanban (7 Columnas de Estado) */}
       <div className="kanban-board">
         {ESTADOS_COLUMNAS.map((col) => {
-          const ordenesEnColumna = filteredOrdenes.filter((o) => o.estado === col.code);
+          const ordenesEnColumna = ordenesTablero.filter((o) => o.estado === col.code);
 
           return (
             <div key={col.code} className="kanban-col">

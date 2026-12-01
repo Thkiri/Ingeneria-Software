@@ -13,6 +13,7 @@ import VistaMecanico from './components/VistaMecanico';
 import VistaCobros from './components/VistaCobros';
 import VistaUsuarios from './components/VistaUsuarios';
 import { getOrdenes, getMecanicos } from './services/api';
+import { FILTRO_FECHA_INICIAL } from './utils/fechasChile';
 
 export default function App() {
   const [currentView, setCurrentView] = useState('consulta-cliente');
@@ -20,6 +21,7 @@ export default function App() {
   const [ordenes, setOrdenes] = useState([]);
   const [mecanicos, setMecanicos] = useState([]);
   const [selectedOrden, setSelectedOrden] = useState(null);
+  const [filtroFechaOrdenes, setFiltroFechaOrdenes] = useState(FILTRO_FECHA_INICIAL);
   const [loading, setLoading] = useState(false);
   const [notification, setNotification] = useState(null);
 
@@ -52,6 +54,7 @@ export default function App() {
   const handleLoginSuccess = (perfil) => {
     setUsuarioActual(perfil);
     setCurrentView(perfil.vistaInicial);
+    setFiltroFechaOrdenes(FILTRO_FECHA_INICIAL);
     showNotification(`Sesión iniciada como ${perfil.nombre} (${perfil.rolLabel})`);
   };
 
@@ -59,6 +62,7 @@ export default function App() {
     setUsuarioActual(nuevoPerfil);
     setCurrentView(nuevoPerfil.vistaInicial);
     setSelectedOrden(null);
+    setFiltroFechaOrdenes(FILTRO_FECHA_INICIAL);
     showNotification(`Rol cambiado a: ${nuevoPerfil.rolLabel} (${nuevoPerfil.nombre})`);
   };
 
@@ -140,6 +144,8 @@ export default function App() {
             <Dashboard
               ordenes={ordenes}
               mecanicos={mecanicos}
+              filtroFecha={filtroFechaOrdenes}
+              onChangeFiltroFecha={setFiltroFechaOrdenes}
               onNuevaOT={() => setCurrentView('nueva-ot')}
               onSelectOrden={(orden) => setSelectedOrden(orden)}
               onReload={loadData}
@@ -159,14 +165,18 @@ export default function App() {
           {currentView === 'clientes' && (
             <VistaClientes
               ordenes={ordenes}
+              usuarioActual={usuarioActual}
               onNuevaOT={() => setCurrentView('nueva-ot')}
+              onDataChanged={loadData}
             />
           )}
 
           {currentView === 'vehiculos' && (
             <VistaVehiculos
               ordenes={ordenes}
+              usuarioActual={usuarioActual}
               onNuevaOT={() => setCurrentView('nueva-ot')}
+              onDataChanged={loadData}
             />
           )}
 
@@ -181,6 +191,8 @@ export default function App() {
           {currentView === 'cobros' && (
             <VistaCobros
               ordenes={ordenes}
+              filtroFecha={filtroFechaOrdenes}
+              onChangeFiltroFecha={setFiltroFechaOrdenes}
               onSelectOrden={(orden) => setSelectedOrden(orden)}
             />
           )}

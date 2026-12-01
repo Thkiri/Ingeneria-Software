@@ -75,6 +75,10 @@ export async function getOrdenes(filters = {}) {
   if (filters.search) params.append('search', filters.search);
   if (filters.mecanico) params.append('mecanico', filters.mecanico);
   if (filters.cliente) params.append('cliente', filters.cliente);
+  if (filters.periodo) params.append('periodo', filters.periodo);
+  if (filters.mes) params.append('mes', filters.mes);
+  if (filters.fecha_desde) params.append('fecha_desde', filters.fecha_desde);
+  if (filters.fecha_hasta) params.append('fecha_hasta', filters.fecha_hasta);
 
   const query = params.toString() ? `?${params.toString()}` : '';
   const data = await apiRequest(`/ordenes/${query}`);
@@ -135,8 +139,12 @@ export async function reingresoGarantiaOrden(numero, observacion = '') {
 // Clientes
 // ========================================================
 
-export async function getClientes(search = '') {
-  const query = search ? `?search=${encodeURIComponent(search)}` : '';
+export async function getClientes(search = '', options = {}) {
+  const params = new URLSearchParams();
+  if (search) params.append('search', search);
+  if (options.soloActivos) params.append('solo_activos', 'true');
+
+  const query = params.toString() ? `?${params.toString()}` : '';
   const data = await apiRequest(`/clientes/${query}`);
   return data.results ? data.results : data;
 }
@@ -165,10 +173,11 @@ export async function deleteCliente(id) {
 // Vehículos
 // ========================================================
 
-export async function getVehiculos(clienteId = null, search = '') {
+export async function getVehiculos(clienteId = null, search = '', options = {}) {
   const params = new URLSearchParams();
   if (clienteId) params.append('cliente', clienteId);
   if (search) params.append('search', search);
+  if (options.soloActivos) params.append('solo_activos', 'true');
 
   const query = params.toString() ? `?${params.toString()}` : '';
   const data = await apiRequest(`/vehiculos/${query}`);

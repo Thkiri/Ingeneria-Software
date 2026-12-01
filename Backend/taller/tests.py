@@ -1,9 +1,11 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from taller.models import ControlCalidad
+from taller.models import ControlCalidad, OrdenTrabajo
 
 
 class TecniMotorSprint4E2ETests(TestCase):
@@ -514,3 +516,242 @@ class TecniMotorSprint4E2ETests(TestCase):
         self.client.delete(f'/api/usuarios/{u_id}/')
         res_off = self.client.post('/api/login/', {'username': 'nuevo.mec', 'password': 'claveSegura2026'}, format='json')
         self.assertEqual(res_off.status_code, 403)
+
+    def test_deshabilitar_y_reactivar_cliente_y_vehiculo_con_historial(self):
+        """
+        Deshabilitar un cliente y un vehículo con historial:
+        - Desaparecen de los endpoints con ?solo_activos=true (selectores Nueva OT).
+        - Siguen visibles en sus fichas (/api/clientes/, /api/vehiculos/) y órdenes históricas.
+        - La API rechaza crear una OT nueva si el cliente o el vehículo está inactivo.
+        - Al reactivarlos, vuelven a aparecer en ?solo_activos=true y permiten crear nuevas OTs.
+        """
+        res_c = self.client.post('/api/clientes/', {
+            'rut': '15.444.555-2',
+            'nombre': 'Elena',
+            'apellido': 'Vidal',
+            'telefono': '944556677',
+            'email': 'elena@correo.cl',
+        }, format='json')
+        self.assertEqual(res_c.status_code, 201)
+        c_id = res_c.data['id']
+
+        res_v = self.client.post('/api/vehiculos/', {
+            'patente': 'HIST26',
+            'marca': 'Subaru',
+            'modelo': 'XV',
+            'anio': 2021,
+            'kilometraje': 42000,
+            'cliente': c_id,
+        }, format='json')
+        self.assertEqual(res_v.status_code, 201)
+        v_id = res_v.data['id']
+
+        # Crear OT histórica
+        res_ot = self.client.post('/api/ordenes/', {
+            'cliente': c_id,
+            'vehiculo': v_id,
+            'diagnostico': 'Mantención 40.000 km',
+        }, format='json')
+        self.assertEqual(res_ot.status_code, 201)
+        ot_num = res_ot.data['numero']
+
+        # 1. Deshabilitar cliente (baja lógica mediante DELETE)
+        res_c_off = self.client.delete(f'/api/clientes/{c_id}/')
+        self.assertEqual(res_c_off.status_code, 200)
+        self.assertFalse(res_c_off.data['activo'])
+
+        def extraer_lista(data):
+            return data['results'] if isinstance(data, dict) and 'results' in data else data
+
+        # Desaparece de ?solo_activos=true, pero sigue en el listado completo y en la OT histórica
+        activos_c = extraer_lista(self.client.get('/api/clientes/?solo_activos=true').data)
+        self.assertFalse(any(c['id'] == c_id for c in activos_c))
+        todos_c = extraer_lista(self.client.get('/api/clientes/').data)
+        self.assertTrue(any(c['id'] == c_id and c['activo'] is False for c in todos_c))
+
+        res_ot_hist = self.client.get(f'/api/ordenes/{ot_num}/')
+        self.assertEqual(res_ot_hist.status_code, 200)
+        self.assertEqual(res_ot_hist.data['cliente_detalle']['id'], c_id)
+        self.assertEqual(res_ot_hist.data['vehiculo_detalle']['id'], v_id)
+
+        # La API rechaza nueva OT con cliente inactivo
+        res_ot_cli_inactivo = self.client.post('/api/ordenes/', {
+            'cliente': c_id,
+            'vehiculo': v_id,
+            'diagnostico': 'Intento con cliente inactivo',
+        }, format='json')
+        self.assertEqual(res_ot_cli_inactivo.status_code, 400)
+        self.assertIn('cliente', res_ot_cli_inactivo.data)
+
+        # 2. Deshabilitar vehículo (baja lógica mediante DELETE)
+        res_v_off = self.client.delete(f'/api/vehiculos/{v_id}/')
+        self.assertEqual(res_v_off.status_code, 200)
+        self.assertFalse(res_v_off.data['activo'])
+
+        # Desaparece de ?solo_activos=true, pero sigue en listado completo y órdenes históricas
+        activos_v = extraer_lista(self.client.get('/api/vehiculos/?solo_activos=true').data)
+        self.assertFalse(any(v['id'] == v_id for v in activos_v))
+        todos_v = extraer_lista(self.client.get('/api/vehiculos/').data)
+        self.assertTrue(any(v['id'] == v_id and v['activo'] is False for v in todos_v))
+
+        res_ordenes = self.client.get('/api/ordenes/')
+        self.assertEqual(res_ordenes.status_code, 200)
+        self.assertTrue(any(
+            o['numero'] == ot_num
+            and o['cliente_detalle']['id'] == c_id
+            and o['vehiculo_detalle']['id'] == v_id
+            for o in extraer_lista(res_ordenes.data)
+        ))
+
+        res_pub = self.client.get('/api/consulta-publica/?rut=15.444.555-2&patente=HIST26')
+        self.assertEqual(res_pub.status_code, 200)
+        self.assertEqual(res_pub.data['numero'], ot_num)
+
+        # 3. Reactivar solo el cliente: la API aún debe rechazar nueva OT por vehículo inactivo
+        res_c_on = self.client.patch(f'/api/clientes/{c_id}/', {'activo': True}, format='json')
+        self.assertEqual(res_c_on.status_code, 200)
+        self.assertTrue(res_c_on.data['activo'])
+
+        activos_c_despues = extraer_lista(self.client.get('/api/clientes/?solo_activos=true').data)
+        self.assertTrue(any(c['id'] == c_id for c in activos_c_despues))
+
+        res_ot_veh_inactivo = self.client.post('/api/ordenes/', {
+            'cliente': c_id,
+            'vehiculo': v_id,
+            'diagnostico': 'Intento con vehículo inactivo',
+        }, format='json')
+        self.assertEqual(res_ot_veh_inactivo.status_code, 400)
+        self.assertIn('vehiculo', res_ot_veh_inactivo.data)
+
+        # 4. Reactivar el vehículo: vuelve a aparecer en ?solo_activos=true y permite crear nueva OT
+        res_v_on = self.client.patch(f'/api/vehiculos/{v_id}/', {'activo': True}, format='json')
+        self.assertEqual(res_v_on.status_code, 200)
+        self.assertTrue(res_v_on.data['activo'])
+
+        activos_v_despues = extraer_lista(self.client.get('/api/vehiculos/?solo_activos=true').data)
+        self.assertTrue(any(v['id'] == v_id for v in activos_v_despues))
+
+        res_ot_nueva = self.client.post('/api/ordenes/', {
+            'cliente': c_id,
+            'vehiculo': v_id,
+            'diagnostico': 'Reingreso tras reactivación',
+        }, format='json')
+        self.assertEqual(res_ot_nueva.status_code, 201)
+
+    def test_filtros_periodo_fecha_ingreso_hora_chile_y_combinados(self):
+        """
+        Verifica los filtros de fecha de ingreso (hoy, semana, mes, todas) en hora de Chile:
+        - OT de hoy, OT de esta semana (otro día), OT de la semana anterior y OT de mes anterior.
+        - Cambio de semana exacto (domingo noche CLT vs lunes madrugada CLT).
+        - Combinación con búsqueda y mecánico, más período vacío.
+        """
+        def extraer_lista(data):
+            return data['results'] if isinstance(data, dict) and 'results' in data else data
+
+        res_u1 = self.client.post('/api/usuarios/', {
+            'username': 'mec.fecha1',
+            'first_name': 'Pedro',
+            'last_name': 'Frenos',
+            'rol': 'MECANICO',
+            'tarifa_hora': 15000,
+        }, format='json')
+        res_u2 = self.client.post('/api/usuarios/', {
+            'username': 'mec.fecha2',
+            'first_name': 'Tomas',
+            'last_name': 'Motor',
+            'rol': 'MECANICO',
+            'tarifa_hora': 18000,
+        }, format='json')
+        res_c = self.client.post('/api/clientes/', {
+            'rut': '14.333.222-5',
+            'nombre': 'Laura',
+            'apellido': 'Campos',
+            'telefono': '955667788',
+        }, format='json')
+        self.assertEqual(res_c.status_code, 201)
+
+        c_id = res_c.data['id']
+        u1_id = res_u1.data['id']
+        u2_id = res_u2.data['id']
+
+        patentes = ['HOY001', 'SEM002', 'ANT003', 'MES004']
+        ot_nums = {}
+        for idx, pat in enumerate(patentes):
+            res_v = self.client.post('/api/vehiculos/', {
+                'patente': pat,
+                'marca': 'Hyundai',
+                'modelo': 'Accent',
+                'anio': 2021,
+                'cliente': c_id,
+            }, format='json')
+            self.assertEqual(res_v.status_code, 201)
+            res_ot = self.client.post('/api/ordenes/', {
+                'cliente': c_id,
+                'vehiculo': res_v.data['id'],
+                'mecanico_asignado': u1_id if idx < 2 else u2_id,
+                'diagnostico': f'Revision {pat}',
+            }, format='json')
+            self.assertEqual(res_ot.status_code, 201)
+            ot_nums[pat] = res_ot.data['numero']
+
+        # Fijar fechas controladas respecto a miércoles 15 de julio de 2026 (hora de Chile)
+        OrdenTrabajo.objects.filter(numero=ot_nums['HOY001']).update(fecha_ingreso=date(2026, 7, 15))
+        OrdenTrabajo.objects.filter(numero=ot_nums['SEM002']).update(fecha_ingreso=date(2026, 7, 13))
+        OrdenTrabajo.objects.filter(numero=ot_nums['ANT003']).update(fecha_ingreso=date(2026, 7, 12))
+        OrdenTrabajo.objects.filter(numero=ot_nums['MES004']).update(fecha_ingreso=date(2026, 6, 20))
+
+        with patch('taller.views.timezone.localdate', return_value=date(2026, 7, 15)):
+            hoy_ids = [o['numero'] for o in extraer_lista(self.client.get('/api/ordenes/?periodo=hoy').data)]
+            self.assertEqual(hoy_ids, [ot_nums['HOY001']])
+
+            sem_ids = sorted(o['numero'] for o in extraer_lista(self.client.get('/api/ordenes/?periodo=semana').data))
+            self.assertEqual(sem_ids, sorted([ot_nums['HOY001'], ot_nums['SEM002']]))
+
+            sem_ant_ids = [o['numero'] for o in extraer_lista(self.client.get('/api/ordenes/?periodo=semana_anterior').data)]
+            self.assertEqual(sem_ant_ids, [ot_nums['ANT003']])
+
+            mes_ids = sorted(o['numero'] for o in extraer_lista(self.client.get('/api/ordenes/?periodo=mes').data))
+            self.assertEqual(mes_ids, sorted([ot_nums['HOY001'], ot_nums['SEM002'], ot_nums['ANT003']]))
+
+            # Mes específico: junio 2026
+            junio_ids = [o['numero'] for o in extraer_lista(self.client.get('/api/ordenes/?mes=2026-06').data)]
+            self.assertEqual(junio_ids, [ot_nums['MES004']])
+
+            # Rango específico (fecha_desde / fecha_hasta)
+            rango_ids = sorted(
+                o['numero']
+                for o in extraer_lista(self.client.get('/api/ordenes/?fecha_desde=2026-07-12&fecha_hasta=2026-07-13').data)
+            )
+            self.assertEqual(rango_ids, sorted([ot_nums['SEM002'], ot_nums['ANT003']]))
+
+            todas_ids = sorted(o['numero'] for o in extraer_lista(self.client.get('/api/ordenes/?periodo=todas').data))
+            self.assertEqual(todas_ids, sorted(ot_nums.values()))
+
+            # Combinación con búsqueda y mecánico
+            comb = extraer_lista(self.client.get(f'/api/ordenes/?periodo=semana&mecanico={u1_id}&search=SEM002').data)
+            self.assertEqual([o['numero'] for o in comb], [ot_nums['SEM002']])
+
+            # Combinación con período donde ese mecánico no tiene OTs (vacío)
+            vacio_mec = extraer_lista(self.client.get(f'/api/ordenes/?periodo=semana&mecanico={u2_id}').data)
+            self.assertEqual(vacio_mec, [])
+
+        # Cambio de semana: lunes siguiente (2026-07-20) -> semana y hoy quedan vacíos
+        with patch('taller.views.timezone.localdate', return_value=date(2026, 7, 20)):
+            self.assertEqual(extraer_lista(self.client.get('/api/ordenes/?periodo=hoy').data), [])
+            self.assertEqual(extraer_lista(self.client.get('/api/ordenes/?periodo=semana').data), [])
+            # Pero "mes" (julio 2026) sigue mostrando las 3 de julio
+            mes_jul = sorted(o['numero'] for o in extraer_lista(self.client.get('/api/ordenes/?periodo=mes').data))
+            self.assertEqual(mes_jul, sorted([ot_nums['HOY001'], ot_nums['SEM002'], ot_nums['ANT003']]))
+
+        # Período completamente vacío (agosto 2026)
+        with patch('taller.views.timezone.localdate', return_value=date(2026, 8, 5)):
+            self.assertEqual(extraer_lista(self.client.get('/api/ordenes/?periodo=hoy').data), [])
+            self.assertEqual(extraer_lista(self.client.get('/api/ordenes/?periodo=semana').data), [])
+            self.assertEqual(extraer_lista(self.client.get('/api/ordenes/?periodo=mes').data), [])
+
+        # Verificar que localdate() respeta la hora de Chile cuando UTC ya cambió de día (domingo 23:30 CLT)
+        domingo_noche_utc = datetime(2026, 7, 13, 3, 30, tzinfo=ZoneInfo('UTC'))  # 2026-07-12 23:30 CLT
+        with patch('django.utils.timezone.now', return_value=domingo_noche_utc):
+            # En hora de Chile sigue siendo domingo 12 de julio -> ANT003 es "hoy"
+            hoy_cl = [o['numero'] for o in extraer_lista(self.client.get('/api/ordenes/?periodo=hoy').data)]
+            self.assertEqual(hoy_cl, [ot_nums['ANT003']])

@@ -1,5 +1,12 @@
 import React, { useState } from 'react';
 import { Search, Plus } from 'lucide-react';
+import {
+  FILTRO_FECHA_INICIAL,
+  cumpleFiltroFechaChile,
+  tieneFiltroFechaActivo,
+  obtenerEtiquetaPeriodo,
+} from '../utils/fechasChile';
+import { SelectFechaIngreso, PanelFechaDetalle } from './FiltroFechaControles';
 
 const BADGE_MAP = {
   ING: { label: 'Ingresada', cls: 'badge-ing' },
@@ -13,28 +20,13 @@ const BADGE_MAP = {
 };
 
 export default function VistaRecepcion({
-  subView = 'recepcion-inicio',
   ordenes = [],
   onNuevaOT,
   onSelectOrden,
 }) {
   const [searchOrden, setSearchOrden] = useState('');
   const [selectedEstado, setSelectedEstado] = useState('');
-  const [filtroFecha, setFiltroFecha] = useState('todas');
-
-  const cumpleFiltroFecha = (fechaStr) => {
-    if (filtroFecha === 'todas' || !fechaStr) return true;
-    const hoy = new Date();
-    hoy.setHours(0, 0, 0, 0);
-    const [y, m, d] = fechaStr.split('-').map(Number);
-    if (!y || !m || !d) return true;
-    const fechaOrden = new Date(y, m - 1, d);
-    const diffDias = Math.floor((hoy - fechaOrden) / (1000 * 60 * 60 * 24));
-    if (filtroFecha === 'hoy') return diffDias === 0;
-    if (filtroFecha === 'semana') return diffDias >= 0 && diffDias <= 7;
-    if (filtroFecha === 'mes') return diffDias >= 0 && diffDias <= 30;
-    return true;
-  };
+  const [filtroFecha, setFiltroFecha] = useState(FILTRO_FECHA_INICIAL);
 
   const filteredOrdenes = ordenes.filter((o) => {
     if (searchOrden.trim()) {
@@ -46,14 +38,14 @@ export default function VistaRecepcion({
       if (!numMatch && !patMatch && !cliMatch && !rutMatch) return false;
     }
     if (selectedEstado && o.estado !== selectedEstado) return false;
-    if (!cumpleFiltroFecha(o.fecha_ingreso)) return false;
+    if (!cumpleFiltroFechaChile(o.fecha_ingreso, filtroFecha)) return false;
     return true;
   });
 
   const limpiarFiltros = () => {
     setSearchOrden('');
     setSelectedEstado('');
-    setFiltroFecha('todas');
+    setFiltroFecha(FILTRO_FECHA_INICIAL);
   };
 
   return (
@@ -102,25 +94,15 @@ export default function VistaRecepcion({
           </select>
         </div>
 
-        <div className="filter-group">
-          <label>Fecha de ingreso</label>
-          <select
-            className="input-control"
-            value={filtroFecha}
-            onChange={(e) => setFiltroFecha(e.target.value)}
-          >
-            <option value="todas">Todas las fechas</option>
-            <option value="hoy">Hoy</option>
-            <option value="semana">Últimos 7 días</option>
-            <option value="mes">Últimos 30 días</option>
-          </select>
-        </div>
+        <SelectFechaIngreso filtroFecha={filtroFecha} onChange={setFiltroFecha} />
 
         <div>
           <button className="btn-clear-filters" onClick={limpiarFiltros}>
             Limpiar filtros
           </button>
         </div>
+
+        <PanelFechaDetalle filtroFecha={filtroFecha} onChange={setFiltroFecha} />
       </div>
 
       {/* Tabla de Órdenes de Trabajo */}
@@ -135,7 +117,8 @@ export default function VistaRecepcion({
             Órdenes de trabajo
           </h3>
           <p style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
-            {filteredOrdenes.length} órdenes · Información de consulta
+            {filteredOrdenes.length} órdenes ·{' '}
+            {tieneFiltroFechaActivo(filtroFecha) ? `Período: ${obtenerEtiquetaPeriodo(filtroFecha)}` : 'Información de consulta'}
           </p>
         </div>
 
@@ -201,6 +184,13 @@ export default function VistaRecepcion({
                   </tr>
                 );
               })}
+              {filteredOrdenes.length === 0 && (
+                <tr>
+                  <td colSpan={6} style={{ padding: '24px 8px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
+                    No se encontraron órdenes para el período y los filtros seleccionados.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
