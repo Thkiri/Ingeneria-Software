@@ -35,13 +35,15 @@ from .serializers import (
 
 class ClienteViewSet(viewsets.ModelViewSet):
     """
-    CRUD para Clientes.
-    Soporta búsqueda con ?search= (filtra por RUT, nombre o apellido).
+    CRUD para Clientes con baja lógica (activo = True/False).
+    Soporta búsqueda con ?search= y filtro ?solo_activos=true.
     """
     serializer_class = ClienteSerializer
 
     def get_queryset(self):
-        queryset = Cliente.objects.all().order_by('nombre', 'apellido')
+        queryset = Cliente.objects.all().order_by('-activo', 'nombre', 'apellido')
+        if self.request.query_params.get('solo_activos') == 'true':
+            queryset = queryset.filter(activo=True)
         search = self.request.query_params.get('search', '').strip()
         if search:
             queryset = queryset.filter(
@@ -51,16 +53,25 @@ class ClienteViewSet(viewsets.ModelViewSet):
             )
         return queryset
 
+    def destroy(self, request, *args, **kwargs):
+        cliente = self.get_object()
+        cliente.activo = False
+        cliente.save(update_fields=['activo'])
+        serializer = self.get_serializer(cliente)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
 
 class VehiculoViewSet(viewsets.ModelViewSet):
     """
-    CRUD para Vehículos.
-    Soporta filtrado por cliente con ?cliente=<id> y búsqueda con ?search= (patente, marca, modelo).
+    CRUD para Vehículos con baja lógica (activo = True/False).
+    Soporta filtrado por cliente con ?cliente=<id>, ?solo_activos=true y búsqueda con ?search=.
     """
     serializer_class = VehiculoSerializer
 
     def get_queryset(self):
-        queryset = Vehiculo.objects.select_related('cliente').all().order_by('patente')
+        queryset = Vehiculo.objects.select_related('cliente').all().order_by('-activo', 'patente')
+        if self.request.query_params.get('solo_activos') == 'true':
+            queryset = queryset.filter(activo=True)
         cliente_id = self.request.query_params.get('cliente')
         if cliente_id:
             queryset = queryset.filter(cliente_id=cliente_id)
@@ -74,6 +85,12 @@ class VehiculoViewSet(viewsets.ModelViewSet):
             )
         return queryset
 
+    def destroy(self, request, *args, **kwargs):
+        vehiculo = self.get_object()
+        vehiculo.activo = False
+        vehiculo.save(update_fields=['activo'])
+        serializer = self.get_serializer(vehiculo)
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
 class MecanicoViewSet(viewsets.ReadOnlyModelViewSet):
     """

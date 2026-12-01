@@ -1,14 +1,12 @@
+from datetime import date
 from decimal import Decimal
 
 from django.db import models, transaction
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
-from django.core.validators import RegexValidator
+from django.core.validators import RegexValidator, MinValueValidator, MaxValueValidator
 
-rut_validator = RegexValidator(
-    regex=r'^\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]$',
-    message='Formato de RUT chileno inválido (ej: 12.345.678-9 o 12345678-9).'
-)
+from .validators import validar_rut_chileno, validar_telefono_numerico
 
 patente_validator = RegexValidator(
     regex=r'^[a-zA-Z0-9]{5,8}$',
@@ -17,16 +15,24 @@ patente_validator = RegexValidator(
 
 
 class Cliente(models.Model):
-    rut        = models.CharField(max_length=12, unique=True, validators=[rut_validator])
+    rut        = models.CharField(max_length=12, unique=True, validators=[validar_rut_chileno])
     nombre     = models.CharField(max_length=100)
     apellido   = models.CharField(max_length=100)
-    telefono   = models.CharField(max_length=15, verbose_name="Teléfono de contacto (Obligatorio)")
-    email      = models.EmailField(blank=True, verbose_name="Correo electrónico (Opcional)")
+    telefono   = models.CharField(
+        max_length=15,
+        validators=[validar_telefono_numerico],
+        verbose_name="Teléfono de contacto (Obligatorio)"
+    )
+    email      = models.EmailField(max_length=100, blank=True, verbose_name="Correo electrónico (Opcional)")
+    activo     = models.BooleanField(default=True, verbose_name="¿Cliente activo?")
 
     def clean(self):
         super().clean()
         if not self.telefono or not self.telefono.strip():
             raise ValidationError({'telefono': 'El teléfono de contacto del cliente es obligatorio.'})
+        validar_telefono_numerico(self.telefono)
+        if self.rut:
+            validar_rut_chileno(self.rut)
 
     def save(self, *args, **kwargs):
         if self.rut:
@@ -47,11 +53,24 @@ class Vehiculo(models.Model):
     patente     = models.CharField(max_length=8, unique=True, validators=[patente_validator])
     marca       = models.CharField(max_length=50)
     modelo      = models.CharField(max_length=50)
-    anio        = models.PositiveIntegerField(verbose_name="Año")
-    kilometraje = models.PositiveIntegerField(default=0)
+    anio        = models.PositiveIntegerField(
+        verbose_name="Año",
+        validators=[MinValueValidator(1950), MaxValueValidator(2030)]
+    )
+    kilometraje = models.PositiveIntegerField(
+        default=0,
+        validators=[MinValueValidator(0), MaxValueValidator(2000000)]
+    )
     cliente     = models.ForeignKey(
         Cliente, on_delete=models.CASCADE, related_name="vehiculos"
     )
+    activo      = models.BooleanField(default=True, verbose_name="¿Vehículo activo?")
+
+    def clean(self):
+        super().clean()
+        anio_max = date.today().year + 1
+        if self.anio is not None and (self.anio < 1950 or self.anio > anio_max):
+            raise ValidationError({'anio': f'El año del vehículo debe estar entre 1950 y {anio_max}.'})
 
     def save(self, *args, **kwargs):
         if self.patente:
@@ -166,8 +185,8 @@ class OrdenTrabajo(models.Model):
         Estado.EN_REPARACION: [Estado.CONTROL_CALIDAD, Estado.CANCELADA],
         Estado.CONTROL_CALIDAD: [Estado.LISTA, Estado.EN_REPARACION],
         Estado.LISTA: [Estado.ENTREGADA],
-        Estado.ENTREGADA: [Estado.EN_DIAGNOSTICO], # Solo permitido en reingreso por garantía
-        Estado.CANCELADA: [], # Terminal absoluto
+        Estado.ENTREGADA: [Estado.EN_DIAGNOSTICO],
+        Estado.CANCELADA: [],
     }
 
     @property
@@ -231,7 +250,6 @@ class OrdenTrabajo(models.Model):
                     'vehiculo': f"El vehículo con patente {self.vehiculo.patente} pertenece a {self.vehiculo.cliente}, no al cliente seleccionado ({self.cliente})."
                 })
 
-        # Regla de Garantía: Diagnóstico $0
         if self.reingresado_por_garantia:
             self.costo_diagnostico = 0.00
 
@@ -245,7 +263,6 @@ class OrdenTrabajo(models.Model):
 
         super().save(*args, **kwargs)
 
-        # Registro automático de auditoría en HistorialEstadoOT
         usuario_responsable = getattr(self, '_usuario_modifica', self.creado_por)
         if es_nuevo:
             HistorialEstadoOT.objects.create(
@@ -282,18 +299,12 @@ class OrdenTrabajo(models.Model):
         return False
 
     def registrar_cambio_estado(self, nuevo_estado, usuario=None, observacion="", reingreso_garantia=False):
-        """
-        Método de lógica de negocio para transicionar estado con trazabilidad y
-        validación estricta de la máquina de estados finitos según consideraciones_negocio.md.
-        """
         if self.estado == nuevo_estado:
             return
 
-        # 1. Regla: Cancelación terminal absoluta
         if self.estado == self.Estado.CANCELADA:
             raise ValidationError("La orden se encuentra Cancelada y no admite modificaciones posteriores.")
 
-        # 2. Regla: Desde ENTREGADA solo se permite EN_DIAGNOSTICO si es reingreso por garantía
         es_reingreso_garantia = (
             self.estado == self.Estado.ENTREGADA
             and nuevo_estado == self.Estado.EN_DIAGNOSTICO
@@ -304,7 +315,6 @@ class OrdenTrabajo(models.Model):
                 "Una orden Entregada solo puede reabrirse a 'En Diagnóstico' mediante autorización de Reingreso por Garantía."
             )
 
-        # 3. Validar transiciones permitidas
         permitidos = self.TRANSICIONES_VALIDAS.get(self.estado, [])
         if nuevo_estado not in permitidos:
             nombres_permitidos = [dict(self.Estado.choices).get(e, e) for e in permitidos]
@@ -313,11 +323,9 @@ class OrdenTrabajo(models.Model):
                 f"Transición inválida desde '{self.get_estado_display()}'. Solo se permite avanzar a: {permitidos_str}."
             )
 
-        # 4. Asignación de mecánico para EN_DIAGNOSTICO
         if nuevo_estado == self.Estado.EN_DIAGNOSTICO and not self.mecanico_asignado_id:
             raise ValidationError("Debe asignar un mecánico responsable antes de pasar a 'En Diagnóstico'.")
 
-        # 5. Estado del presupuesto para EN_REPARACION
         if (
             nuevo_estado == self.Estado.EN_REPARACION
             and self.estado in (self.Estado.EN_DIAGNOSTICO, self.Estado.ESPERA_REPUESTOS)
@@ -328,21 +336,18 @@ class OrdenTrabajo(models.Model):
         if nuevo_estado == self.Estado.ENTREGADA and not self.cliente_notificado_para_entrega:
             raise ValidationError("Registra la llamada al cliente antes de marcar la entrega.")
 
-        # 6. Cancelación desde EN_REPARACION exige cobro parcial pagado por lo consumido
         if nuevo_estado == self.Estado.CANCELADA and self.estado == self.Estado.EN_REPARACION:
             if not self.cobro_parcial_vigente:
                 raise ValidationError(
                     "Debe registrar el cobro parcial por lo consumido antes de cancelar una orden en reparación."
                 )
 
-        # 7. Exigir Horas Hombre registradas en el ciclo actual para CONTROL_CALIDAD y LISTA_ENTREGA (HU-05 / HU-07)
         if nuevo_estado in [self.Estado.CONTROL_CALIDAD, self.Estado.LISTA]:
             if not self.registro_horas.filter(ciclo=self.ciclo).exists():
                 raise ValidationError(
                     "No se puede avanzar sin antes registrar las Horas Hombre trabajadas en la orden."
                 )
 
-        # 8. Certificación de Control de Calidad obligatoria para LISTA_ENTREGA (HU-07)
         if nuevo_estado == self.Estado.LISTA:
             calidad = self.control_calidad
             if not calidad or not calidad.aprobado:
@@ -351,12 +356,10 @@ class OrdenTrabajo(models.Model):
                 )
 
         with transaction.atomic():
-            # Cancelación directa desde INGRESADA sin diagnóstico realizado -> cobro total $0
             if self.estado == self.Estado.INGRESADA and nuevo_estado == self.Estado.CANCELADA:
                 self.costo_diagnostico = Decimal("0.00")
                 self.cancelada_sin_cobro = True
 
-            # Reingreso por garantía hacia EN_DIAGNOSTICO: abrir nuevo ciclo limpio conservando controles previos
             if es_reingreso_garantia:
                 self.reingresado_por_garantia = True
                 self.ciclo += 1
@@ -371,7 +374,6 @@ class OrdenTrabajo(models.Model):
             self.estado = nuevo_estado
             self.save()
 
-            # Persistir snapshot inmutable del cobro al cerrar el ciclo (Entrega o Cancelación)
             if nuevo_estado in (self.Estado.ENTREGADA, self.Estado.CANCELADA):
                 tipo_cierre = (
                     CierreCobroOT.TipoCierre.ENTREGA
@@ -441,7 +443,7 @@ class PerfilUsuario(models.Model):
         MECANICO      = "MECANICO", "Mecánico"
 
     usuario = models.OneToOneField(User, on_delete=models.CASCADE, related_name="perfil")
-    rut = models.CharField(max_length=12, blank=True, null=True, unique=True, validators=[rut_validator])
+    rut = models.CharField(max_length=12, blank=True, null=True, unique=True, validators=[validar_rut_chileno])
     rol = models.CharField(max_length=25, choices=Rol.choices, default=Rol.MECANICO)
     especialidad = models.CharField(max_length=100, blank=True, help_text="Ej: Frenos y Suspensión, Motor General")
     tarifa_hora = models.DecimalField(

@@ -1,5 +1,7 @@
+from datetime import date
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from rest_framework import serializers
 from django.contrib.auth.models import User
@@ -14,6 +16,7 @@ from .models import (
     ControlCalidad,
     CierreCobroOT,
 )
+from .validators import validar_rut_chileno, validar_telefono_numerico
 
 
 class PerfilUsuarioSerializer(serializers.ModelSerializer):
@@ -63,11 +66,11 @@ class UsuarioTallerSerializer(serializers.ModelSerializer):
     (User + PerfilUsuario) con baja lógica (is_active).
     """
     nombre_completo = serializers.SerializerMethodField()
-    rut = serializers.CharField( required=False, allow_blank=True, allow_null=True, write_only=True)
+    rut = serializers.CharField(max_length=12, required=False, allow_blank=True, allow_null=True, write_only=True)
     rol = serializers.ChoiceField(choices=PerfilUsuario.Rol.choices, default=PerfilUsuario.Rol.MECANICO, write_only=True)
-    especialidad = serializers.CharField(required=False, allow_blank=True, default='', write_only=True)
-    tarifa_hora = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, default=0.00, write_only=True)
-    password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    especialidad = serializers.CharField(max_length=100, required=False, allow_blank=True, default='', write_only=True)
+    tarifa_hora = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0, required=False, default=0.00, write_only=True)
+    password = serializers.CharField(max_length=128, write_only=True, required=False, allow_blank=True)
 
     class Meta:
         model = User
@@ -75,6 +78,15 @@ class UsuarioTallerSerializer(serializers.ModelSerializer):
             'id', 'username', 'first_name', 'last_name', 'email', 'is_active',
             'nombre_completo', 'password', 'rut', 'rol', 'especialidad', 'tarifa_hora'
         ]
+
+    def validate_rut(self, value):
+        if value and value.strip():
+            try:
+                validar_rut_chileno(value.strip())
+            except DjangoValidationError as e:
+                raise serializers.ValidationError(e.messages[0])
+            return value.strip().upper()
+        return None
 
     def get_nombre_completo(self, obj):
         full = f"{obj.first_name} {obj.last_name}".strip()
@@ -140,24 +152,37 @@ class UsuarioTallerSerializer(serializers.ModelSerializer):
 
 
 class ClienteSerializer(serializers.ModelSerializer):
-    """Serializador para el modelo Cliente."""
+    """Serializador para el modelo Cliente con validación de RUT (Módulo 11), teléfono y baja lógica."""
     nombre_completo = serializers.SerializerMethodField()
 
     class Meta:
         model = Cliente
-        fields = ['id', 'rut', 'nombre', 'apellido', 'telefono', 'email', 'nombre_completo']
+        fields = ['id', 'rut', 'nombre', 'apellido', 'telefono', 'email', 'activo', 'nombre_completo']
 
     def get_nombre_completo(self, obj):
         return f"{obj.nombre} {obj.apellido}".strip()
 
+    def validate_rut(self, value):
+        if not value or not value.strip():
+            raise serializers.ValidationError("El RUT del cliente es obligatorio.")
+        try:
+            validar_rut_chileno(value.strip())
+        except DjangoValidationError as e:
+            raise serializers.ValidationError(e.messages[0])
+        return value.strip().upper()
+
     def validate_telefono(self, value):
         if not value or not value.strip():
             raise serializers.ValidationError("El teléfono de contacto del cliente es obligatorio.")
+        try:
+            validar_telefono_numerico(value.strip())
+        except DjangoValidationError as e:
+            raise serializers.ValidationError(e.messages[0])
         return value.strip()
 
 
 class VehiculoSerializer(serializers.ModelSerializer):
-    """Serializador para el modelo Vehiculo."""
+    """Serializador para el modelo Vehiculo con rangos coherentes y baja lógica."""
     cliente_detalle = ClienteSerializer(source='cliente', read_only=True)
     descripcion = serializers.SerializerMethodField()
 
@@ -165,11 +190,22 @@ class VehiculoSerializer(serializers.ModelSerializer):
         model = Vehiculo
         fields = [
             'id', 'patente', 'marca', 'modelo', 'anio',
-            'kilometraje', 'cliente', 'cliente_detalle', 'descripcion'
+            'kilometraje', 'cliente', 'activo', 'cliente_detalle', 'descripcion'
         ]
 
     def get_descripcion(self, obj):
         return f"{obj.patente} — {obj.marca} {obj.modelo} ({obj.anio})"
+
+    def validate_anio(self, value):
+        anio_max = date.today().year + 1
+        if value < 1950 or value > anio_max:
+            raise serializers.ValidationError(f"El año debe estar entre 1950 y {anio_max}.")
+        return value
+
+    def validate_kilometraje(self, value):
+        if value < 0 or value > 2000000:
+            raise serializers.ValidationError("El kilometraje debe estar entre 0 y 2.000.000 km.")
+        return value
 
 
 class HistorialEstadoOTSerializer(serializers.ModelSerializer):
@@ -189,10 +225,8 @@ class HistorialEstadoOTSerializer(serializers.ModelSerializer):
 
 
 class DetalleRepuestoSerializer(serializers.ModelSerializer):
-    cantidad = serializers.IntegerField(min_value=1, required=False)
+    cantidad = serializers.IntegerField(min_value=1, max_value=9999, required=False)
     precio_unitario = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
-
-    """Serializador para el costeo de repuestos de la OT (HU-10)."""
     subtotal = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
 
     class Meta:
@@ -213,10 +247,8 @@ class DetalleRepuestoSerializer(serializers.ModelSerializer):
 
 
 class RegistroHorasSerializer(serializers.ModelSerializer):
-    horas = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=Decimal("0.01"))
+    horas = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=Decimal("0.01"), max_value=Decimal("24.00"))
     tarifa = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
-
-    """Serializador para el registro de horas hombre (HU-05)."""
     costo = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     mecanico_detalle = UserSimpleSerializer(source='mecanico', read_only=True)
 
@@ -301,10 +333,6 @@ class CierreCobroOTSerializer(serializers.ModelSerializer):
 
 
 class OrdenTrabajoSerializer(serializers.ModelSerializer):
-    """
-    Serializador principal para Órdenes de Trabajo.
-    Soporta escritura directa con IDs y lectura enriquecida para el Dashboard y Detalle.
-    """
     codigo_ot = serializers.SerializerMethodField()
     estado_display = serializers.CharField(source='get_estado_display', read_only=True)
     cliente_detalle = ClienteSerializer(source='cliente', read_only=True)
@@ -387,11 +415,6 @@ class OrdenTrabajoSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        """
-        Validación de coherencia de negocio (datos.md):
-        Garantiza que el vehículo seleccionado pertenezca al cliente de la orden
-        y que no se altere el cobro de órdenes cerradas/aprobadas.
-        """
         estado = attrs.get('estado')
         estado_actual = self.instance.estado if self.instance else OrdenTrabajo.Estado.INGRESADA
         if estado is not None and estado != estado_actual:
@@ -410,6 +433,16 @@ class OrdenTrabajoSerializer(serializers.ModelSerializer):
         cliente = attrs.get('cliente') or (self.instance.cliente if self.instance else None)
         vehiculo = attrs.get('vehiculo') or (self.instance.vehiculo if self.instance else None)
 
+        if self.instance is None and cliente and not cliente.activo:
+            raise serializers.ValidationError({
+                'cliente': f"El cliente {cliente} se encuentra deshabilitado. Habilítalo antes de crear una OT."
+            })
+
+        if self.instance is None and vehiculo and not vehiculo.activo:
+            raise serializers.ValidationError({
+                'vehiculo': f"El vehículo patente {vehiculo.patente} se encuentra deshabilitado. Habilítalo antes de crear una OT."
+            })
+
         if cliente and vehiculo:
             if vehiculo.cliente_id != cliente.id:
                 raise serializers.ValidationError({
@@ -419,10 +452,6 @@ class OrdenTrabajoSerializer(serializers.ModelSerializer):
 
 
 class ConsultaPublicaOTSerializer(serializers.ModelSerializer):
-    """
-    Serializador seguro para la consulta pública de clientes (HU-08).
-    Entrega exclusivamente datos de avance sin costos internos ni teléfonos ajenos.
-    """
     codigo_ot = serializers.SerializerMethodField()
     estado_display = serializers.CharField(source='get_estado_display', read_only=True)
     patente = serializers.CharField(source='vehiculo.patente', read_only=True)

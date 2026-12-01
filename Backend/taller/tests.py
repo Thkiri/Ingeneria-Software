@@ -16,7 +16,7 @@ class TecniMotorSprint4E2ETests(TestCase):
             'username': 'test.mecanico',
             'first_name': 'Test',
             'last_name': 'Mecanico',
-            'rut': '18.111.222-3',
+            'rut': '18.111.222-0',
             'rol': 'MECANICO',
             'especialidad': 'Suspension',
             'tarifa_hora': 16000,
@@ -46,7 +46,7 @@ class TecniMotorSprint4E2ETests(TestCase):
             'rut': '19.222.333-4',
             'nombre': 'Ana',
             'apellido': 'Silva',
-            'telefono': '+56988776655',
+            'telefono': '988776655',
             'email': '',
         }, format='json')
         self.assertEqual(res_c.status_code, 201)
@@ -200,16 +200,16 @@ class TecniMotorSprint4E2ETests(TestCase):
             'username': 'mec.qa',
             'first_name': 'Luis',
             'last_name': 'QA',
-            'rut': '17.333.444-5',
+            'rut': '17.333.444-3',
             'rol': 'MECANICO',
             'tarifa_hora': 17500,
         }, format='json')
         self.assertEqual(res_u.status_code, 201)
         res_c = self.client.post('/api/clientes/', {
-            'rut': '16.555.666-7',
+            'rut': '16.555.666-6',
             'nombre': 'Carlos',
             'apellido': 'Perez',
-            'telefono': '+56911223344',
+            'telefono': '911223344',
         }, format='json')
         self.assertEqual(res_c.status_code, 201)
         res_v = self.client.post('/api/vehiculos/', {

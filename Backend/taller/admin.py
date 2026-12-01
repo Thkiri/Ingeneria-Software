@@ -36,19 +36,20 @@ admin.site.register(User, UserAdmin)
 
 @admin.register(Cliente)
 class ClienteAdmin(admin.ModelAdmin):
-    list_display = ("rut", "nombre", "apellido", "telefono", "email")
+    list_display = ("rut", "nombre", "apellido", "telefono", "email", "activo")
+    list_filter = ("activo",)
     search_fields = ("rut", "nombre", "apellido")
-    ordering = ("nombre", "apellido")
+    ordering = ("-activo", "nombre", "apellido")
 
 
 @admin.register(Vehiculo)
 class VehiculoAdmin(admin.ModelAdmin):
-    list_display = ("patente", "marca", "modelo", "anio", "kilometraje", "cliente")
+    list_display = ("patente", "marca", "modelo", "anio", "kilometraje", "cliente", "activo")
     search_fields = ("patente", "marca", "modelo", "cliente__nombre", "cliente__rut")
-    list_filter = ("marca", "anio")
+    list_filter = ("activo", "marca", "anio")
     list_select_related = ("cliente",)
     autocomplete_fields = ("cliente",)
-    ordering = ("patente",)
+    ordering = ("-activo", "patente")
 
 
 class HistorialEstadoInline(admin.TabularInline):
