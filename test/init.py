@@ -84,6 +84,15 @@ SUITES_BACKEND = [
         ),
     },
     {
+        'clase': 'FiltrosYPaginacionCatalogosTests',
+        'archivo': 'test/backend/test_filtros_y_paginacion_catalogos.py',
+        'titulo': 'Filtros detallados y paginación (10/hoja) en Clientes y Vehículos',
+        'evalua': (
+            'Paginación estricta de máximo 10 registros por hoja y filtros combinables por nombre, RUT, '
+            'teléfono, patente, marca, modelo, año, propietario y estado (activo/deshabilitado).'
+        ),
+    },
+    {
         'clase': 'UsuariosYLoginTests',
         'archivo': 'test/backend/test_usuarios_y_login.py',
         'titulo': 'Login real, tokens y baja lógica de personal',
@@ -120,6 +129,15 @@ SUITES_FRONTEND = [
         'evalua': (
             'Distinción entre RUT/nombre y patente/marca, precarga al pulsar Crear cliente o Registrar vehículo '
             'conservando los demás campos de la OT, y cálculo de páginas.'
+        ),
+    },
+    {
+        'archivo': 'paginacionCatalogos.test.mjs',
+        'ruta': 'test/frontend/paginacionCatalogos.test.mjs',
+        'titulo': 'Paginación de catálogos Clientes y Vehículos (Frontend)',
+        'evalua': (
+            'Límite máximo de 10 registros por hoja, cálculo de rangos visibles (desde–hasta) y '
+            'ventana compacta de navegación entre hojas.'
         ),
     },
 ]

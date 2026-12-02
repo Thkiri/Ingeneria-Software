@@ -1,19 +1,22 @@
+import React, { useState, useEffect } from 'react';
+import { Search, Plus, Edit3, Power } from 'lucide-react';
 import {
   LIMITES_CAMPOS,
   formatearRut,
   validarRutChileno,
   limpiarTelefono,
   validarTelefonoNumerico,
+  limpiarPatente,
 } from '../utils/validaciones';
-import React, { useState, useEffect, useCallback } from 'react';
-import { Search, Plus, Edit3, Power } from 'lucide-react';
+import { ITEMS_POR_PAGINA_CATALOGO } from '../utils/paginacionCatalogos';
 import {
-  getClientes,
+  buscarClientesPaginado,
   getVehiculos,
   createCliente,
   updateCliente,
   deleteCliente,
 } from '../services/api';
+import PaginacionLista from './PaginacionLista';
 
 const BADGE_MAP = {
   ING: { label: 'Ingresada' },
@@ -26,14 +29,36 @@ const BADGE_MAP = {
   CAN: { label: 'Cancelada' },
 };
 
+const FILTROS_INICIALES = {
+  nombre: '',
+  rut: '',
+  telefono: '',
+  patente: '',
+  estado: 'todos',
+};
+
+const PAGINA_VACIA = {
+  results: [],
+  count: 0,
+  next: null,
+  previous: null,
+  page: 1,
+  pageSize: ITEMS_POR_PAGINA_CATALOGO,
+};
+
 export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, onDataChanged }) {
-  const [searchCliente, setSearchCliente] = useState('');
-  const [clientes, setClientes] = useState([]);
-  const [vehiculos, setVehiculos] = useState([]);
+  const [filtros, setFiltros] = useState(FILTROS_INICIALES);
+  const [pagina, setPagina] = useState(1);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [clientesPage, setClientesPage] = useState(PAGINA_VACIA);
+  const [cargandoLista, setCargandoLista] = useState(false);
+
   const [clienteActivoId, setClienteActivoId] = useState(null);
+  const [autosDelCliente, setAutosDelCliente] = useState([]);
+  const [cargandoAutos, setCargandoAutos] = useState(false);
+
   const [crudMsg, setCrudMsg] = useState(null);
   const [togglingActivo, setTogglingActivo] = useState(false);
-
   const [showNuevoCliente, setShowNuevoCliente] = useState(false);
   const [editandoCliente, setEditandoCliente] = useState(false);
 
@@ -48,38 +73,102 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
     email: '',
   });
 
-  const recargarDatos = useCallback(async () => {
-    try {
-      const [clientesData, vehiculosData] = await Promise.all([getClientes(), getVehiculos()]);
-      setClientes(clientesData);
-      setVehiculos(vehiculosData);
-      if (clientesData.length > 0) {
-        setClienteActivoId((prev) => prev ?? clientesData[0].id);
-      }
-    } catch (err) {
-      console.error('Error cargando clientes:', err);
-    }
-  }, []);
-
+  // Consulta paginada (máximo 10 clientes por hoja) con filtros detallados
   useEffect(() => {
-    recargarDatos();
-  }, [recargarDatos]);
+    const controller = new AbortController();
+    const tieneTexto = Boolean(
+      filtros.nombre.trim() ||
+      filtros.rut.trim() ||
+      filtros.telefono.trim() ||
+      filtros.patente.trim()
+    );
+    const espera = tieneTexto ? 250 : 0;
 
-  const filteredClientes = clientes.filter((c) => {
-    if (!searchCliente.trim()) return true;
-    const q = searchCliente.toLowerCase().trim();
-    const nomMatch = c.nombre_completo?.toLowerCase().includes(q);
-    const rutMatch = c.rut?.toLowerCase().includes(q);
-    const telMatch = c.telefono?.toLowerCase().includes(q);
-    return nomMatch || rutMatch || telMatch;
-  });
+    setCargandoLista(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await buscarClientesPaginado({
+          nombre: filtros.nombre,
+          rut: filtros.rut,
+          telefono: filtros.telefono,
+          patente: filtros.patente,
+          estado: filtros.estado,
+          soloActivos: false,
+          page: pagina,
+          pageSize: ITEMS_POR_PAGINA_CATALOGO,
+          signal: controller.signal,
+        });
+        setClientesPage(res);
+        if (res.results.length > 0) {
+          setClienteActivoId((prev) =>
+            res.results.some((c) => c.id === prev) ? prev : res.results[0].id
+          );
+        } else if (pagina > 1 && res.count > 0) {
+          setPagina(1);
+        }
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          if (err?.status === 404 && pagina > 1) {
+            setPagina(1);
+          } else {
+            console.error('Error cargando clientes:', err);
+          }
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setCargandoLista(false);
+        }
+      }
+    }, espera);
 
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [filtros, pagina, refreshTick]);
+
+  const clientesEnHoja = clientesPage.results;
   const clienteSeleccionado =
-    filteredClientes.find((c) => c.id === clienteActivoId) || filteredClientes[0] || null;
+    clientesEnHoja.find((c) => c.id === clienteActivoId) || clientesEnHoja[0] || null;
 
-  const autosDelCliente = clienteSeleccionado
-    ? vehiculos.filter((v) => v.cliente === clienteSeleccionado.id)
-    : [];
+  // Cargar vehículos asociados solo del cliente seleccionado en la ficha
+  useEffect(() => {
+    if (!clienteSeleccionado?.id) {
+      setAutosDelCliente([]);
+      return undefined;
+    }
+    let cancelado = false;
+    setCargandoAutos(true);
+    getVehiculos(clienteSeleccionado.id)
+      .then((data) => {
+        if (!cancelado) setAutosDelCliente(data);
+      })
+      .catch((err) => {
+        if (!cancelado) {
+          console.error('Error cargando vehículos del cliente:', err);
+          setAutosDelCliente([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelado) setCargandoAutos(false);
+      });
+
+    return () => {
+      cancelado = true;
+    };
+  }, [clienteSeleccionado?.id, refreshTick]);
+
+  const actualizarFiltro = (campo, valor) => {
+    setFiltros((prev) => ({ ...prev, [campo]: valor }));
+    setPagina(1);
+  };
+
+  const limpiarFiltros = () => {
+    setFiltros(FILTROS_INICIALES);
+    setPagina(1);
+  };
+
+  const recargarLista = () => setRefreshTick((n) => n + 1);
 
   const handleCrearCliente = async (e) => {
     e.preventDefault();
@@ -96,10 +185,12 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
         telefono: formCliente.telefono.trim(),
         email: formCliente.email.trim(),
       });
-      await recargarDatos();
       setClienteActivoId(creado.id);
       setShowNuevoCliente(false);
       setFormCliente({ rut: '', nombre: '', apellido: '', telefono: '', email: '' });
+      setPagina(1);
+      recargarLista();
+      if (onDataChanged) onDataChanged();
       setCrudMsg({ type: 'ok', text: `Cliente ${creado.nombre_completo} registrado exitosamente.` });
     } catch (err) {
       setCrudMsg({ type: 'error', text: err.message || 'Error al crear el cliente.' });
@@ -136,7 +227,7 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
         telefono: formCliente.telefono.trim(),
         email: formCliente.email.trim(),
       });
-      await recargarDatos();
+      recargarLista();
       if (onDataChanged) onDataChanged();
       setEditandoCliente(false);
       setCrudMsg({ type: 'ok', text: 'Datos del cliente actualizados correctamente.' });
@@ -156,8 +247,8 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
       } else {
         await updateCliente(clienteSeleccionado.id, { activo: true });
       }
-      await recargarDatos();
       setClienteActivoId(clienteSeleccionado.id);
+      recargarLista();
       if (onDataChanged) onDataChanged();
       setCrudMsg({
         type: 'ok',
@@ -173,14 +264,39 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <div>
-        <h2 style={{ fontSize: '26px', fontWeight: 700, color: '#0F172A' }}>
-          Clientes
-        </h2>
-        <p style={{ fontSize: '14px', color: '#64748B', marginTop: '4px' }}>
-          Registro y actualización de propietarios del taller (teléfono obligatorio, correo opcional).
-        </p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+      {/* Encabezado + Acciones */}
+      <div className="dashboard-header" style={{ flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+        <div className="header-title">
+          <h2>Clientes</h2>
+          <p>
+            Registro y actualización de propietarios del taller (teléfono obligatorio, correo opcional).
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setShowNuevoCliente(!showNuevoCliente);
+              setEditandoCliente(false);
+              setFormCliente({ rut: '', nombre: '', apellido: '', telefono: '', email: '' });
+            }}
+            style={{ height: '48px', padding: '0 16px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+          >
+            <Plus size={16} />
+            <span>{showNuevoCliente ? 'Cancelar' : 'Crear Cliente'}</span>
+          </button>
+
+          <button
+            className="btn-primary"
+            onClick={onNuevaOT}
+            style={{ minWidth: '140px', justifyContent: 'center' }}
+          >
+            <span>Nueva OT</span>
+          </button>
+        </div>
       </div>
 
       {crudMsg && (
@@ -197,43 +313,75 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
         </div>
       )}
 
-      {/* Barra de Búsqueda + Crear Cliente + Nueva OT */}
-      <div>
-        <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '6px', display: 'block' }}>
-          Buscar cliente
-        </label>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '12px', alignItems: 'center' }}>
+      {/* Barra de Filtros Detallados */}
+      <div
+        className="filter-bar"
+        style={{ gridTemplateColumns: '1.3fr 1fr 0.9fr 0.9fr 0.9fr auto' }}
+      >
+        <div className="filter-group">
+          <label>Nombre o apellido</label>
           <div className="search-input-wrapper">
-            <Search size={18} />
+            <Search size={16} />
             <input
               type="text"
               className="input-control"
-              placeholder="Nombre, RUT o teléfono"
-              value={searchCliente}
-              onChange={(e) => setSearchCliente(e.target.value)}
+              placeholder="Ej. María González"
+              value={filtros.nombre}
+              onChange={(e) => actualizarFiltro('nombre', e.target.value)}
             />
           </div>
+        </div>
 
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => {
-              setShowNuevoCliente(!showNuevoCliente);
-              setEditandoCliente(false);
-              setFormCliente({ rut: '', nombre: '', apellido: '', telefono: '', email: '' });
-            }}
-            style={{ height: '48px', padding: '0 16px', fontWeight: 600 }}
-          >
-            <Plus size={16} />
-            <span>{showNuevoCliente ? 'Cancelar' : 'Crear Cliente'}</span>
-          </button>
+        <div className="filter-group">
+          <label>RUT</label>
+          <input
+            type="text"
+            className="input-control"
+            placeholder="12.345.678-5 o 12345678"
+            value={filtros.rut}
+            onChange={(e) => actualizarFiltro('rut', e.target.value)}
+          />
+        </div>
 
-          <button
-            className="btn-primary"
-            onClick={onNuevaOT}
-            style={{ minWidth: '150px', justifyContent: 'center' }}
+        <div className="filter-group">
+          <label>Teléfono</label>
+          <input
+            type="text"
+            className="input-control"
+            placeholder="Ej. 5698234..."
+            value={filtros.telefono}
+            onChange={(e) => actualizarFiltro('telefono', e.target.value)}
+          />
+        </div>
+
+        <div className="filter-group">
+          <label>Patente vehículo</label>
+          <input
+            type="text"
+            className="input-control"
+            maxLength={LIMITES_CAMPOS.vehiculo.patente}
+            placeholder="Ej. GHKL45"
+            value={filtros.patente}
+            onChange={(e) => actualizarFiltro('patente', limpiarPatente(e.target.value))}
+          />
+        </div>
+
+        <div className="filter-group">
+          <label>Estado</label>
+          <select
+            className="input-control"
+            value={filtros.estado}
+            onChange={(e) => actualizarFiltro('estado', e.target.value)}
           >
-            <span>Nueva OT</span>
+            <option value="todos">Todos</option>
+            <option value="activos">Solo activos</option>
+            <option value="deshabilitados">Solo deshabilitados</option>
+          </select>
+        </div>
+
+        <div>
+          <button type="button" className="btn-clear-filters" onClick={limpiarFiltros}>
+            Limpiar filtros
           </button>
         </div>
       </div>
@@ -284,23 +432,28 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
         display: 'grid',
         gridTemplateColumns: '1fr 1.4fr',
         gap: '24px',
-        alignItems: 'start'
+        alignItems: 'start',
       }}>
-        {/* Lista Izquierda: Clientes */}
+        {/* Lista Izquierda: Clientes paginados (máx. 10 por hoja) */}
         <div style={{
           background: '#FFFFFF',
           borderRadius: '12px',
           border: '1px solid var(--border-color)',
-          padding: '24px'
+          padding: '24px',
         }}>
-          <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0F172A', marginBottom: '16px' }}>
-            Clientes registrados ({filteredClientes.length})
-          </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '16px', gap: '8px' }}>
+            <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
+              Clientes registrados ({clientesPage.count})
+            </h3>
+            {cargandoLista && (
+              <span style={{ fontSize: '12px', color: '#64748B' }}>Actualizando...</span>
+            )}
+          </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {filteredClientes.map((cli) => {
+            {clientesEnHoja.map((cli) => {
               const isSelected = clienteSeleccionado?.id === cli.id;
-              const autosCli = vehiculos.filter((v) => v.cliente === cli.id);
+              const numVehiculos = Number(cli.cantidad_vehiculos ?? 0);
               const estaActivo = cli.activo !== false;
               return (
                 <div
@@ -337,12 +490,31 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
                     </span>
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
-                    {cli.rut} · {cli.telefono} · {autosCli.length} {autosCli.length === 1 ? 'vehículo' : 'vehículos'}
+                    {cli.rut} · {cli.telefono} · {numVehiculos} {numVehiculos === 1 ? 'vehículo' : 'vehículos'}
                   </div>
                 </div>
               );
             })}
+
+            {!cargandoLista && clientesEnHoja.length === 0 && (
+              <div style={{ padding: '20px', textAlign: 'center', fontSize: '13px', color: '#64748B' }}>
+                No se encontraron clientes con los filtros aplicados.
+              </div>
+            )}
           </div>
+
+          <PaginacionLista
+            pagina={pagina}
+            totalRegistros={clientesPage.count}
+            cantidadActual={clientesEnHoja.length}
+            pageSize={ITEMS_POR_PAGINA_CATALOGO}
+            etiqueta="clientes"
+            cargando={cargandoLista}
+            onCambiarPagina={(nuevaPagina) => {
+              setPagina(nuevaPagina);
+              setEditandoCliente(false);
+            }}
+          />
         </div>
 
         {/* Panel Derecho: Ficha del Cliente */}
@@ -350,7 +522,7 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
           background: '#FFFFFF',
           borderRadius: '12px',
           border: '1px solid var(--border-color)',
-          padding: '28px'
+          padding: '28px',
         }}>
           {clienteSeleccionado ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -468,7 +640,11 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
                   Vehículos registrados del cliente ({autosDelCliente.length})
                 </h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {autosDelCliente.map((auto) => {
+                  {cargandoAutos && (
+                    <div style={{ fontSize: '13px', color: '#64748B' }}>Cargando vehículos...</div>
+                  )}
+
+                  {!cargandoAutos && autosDelCliente.map((auto) => {
                     const ultimaOT = ordenes.find((o) => o.vehiculo === auto.id);
                     const estadoInfo = ultimaOT ? (BADGE_MAP[ultimaOT.estado] || BADGE_MAP.ING) : null;
                     const autoActivo = auto.activo !== false;
@@ -509,7 +685,7 @@ export default function VistaClientes({ ordenes = [], usuarioActual, onNuevaOT, 
                     );
                   })}
 
-                  {autosDelCliente.length === 0 && (
+                  {!cargandoAutos && autosDelCliente.length === 0 && (
                     <div style={{ fontSize: '13px', color: '#64748B' }}>
                       Este cliente aún no tiene vehículos asociados. Puedes registrarlos desde la sección <strong>Vehículos</strong>.
                     </div>

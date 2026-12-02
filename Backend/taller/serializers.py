@@ -165,13 +165,22 @@ class UsuarioTallerSerializer(serializers.ModelSerializer):
 class ClienteSerializer(serializers.ModelSerializer):
     """Serializador para el modelo Cliente con validación de RUT (Módulo 11), teléfono y baja lógica."""
     nombre_completo = serializers.SerializerMethodField()
+    cantidad_vehiculos = serializers.SerializerMethodField()
 
     class Meta:
         model = Cliente
-        fields = ['id', 'rut', 'nombre', 'apellido', 'telefono', 'email', 'activo', 'nombre_completo']
+        fields = [
+            'id', 'rut', 'nombre', 'apellido', 'telefono', 'email',
+            'activo', 'nombre_completo', 'cantidad_vehiculos',
+        ]
 
     def get_nombre_completo(self, obj):
         return f"{obj.nombre} {obj.apellido}".strip()
+
+    def get_cantidad_vehiculos(self, obj):
+        if hasattr(obj, 'vehiculos_count'):
+            return obj.vehiculos_count
+        return obj.vehiculos.count()
 
     def validate_rut(self, value):
         if not value or not value.strip():

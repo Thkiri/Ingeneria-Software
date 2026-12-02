@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
-from django.db.models import F, Q, Value
+from django.db.models import Count, F, Q, Value
 from django.db.models.functions import Concat, Replace
 from django.utils import timezone
 from rest_framework import viewsets, status
@@ -51,14 +51,18 @@ from .serializers import (
 )
 
 
-from .validators import limpiar_rut
+from .validators import es_busqueda_rut, limpiar_rut
 
 
 class ClienteViewSet(viewsets.ModelViewSet):
     """
     CRUD para Clientes con baja lógica (activo = True/False).
-    Soporta búsqueda con ?search= (RUT con o sin puntos, nombre, apellido o nombre completo),
-    verificación exacta por ?rut_exacto= y filtro ?solo_activos=true.
+    Soporta filtros detallados:
+      - ?search= (RUT con/sin puntos, nombre, apellido, nombre completo, teléfono, correo)
+      - ?nombre=, ?rut=, ?telefono=, ?patente=
+      - ?activo=true / false y ?solo_activos=true
+      - ?rut_exacto= (verificación exacta de duplicados)
+      - ?page= y ?page_size= (paginación, ej. 10 por hoja)
     """
     serializer_class = ClienteSerializer
     permission_classes = [IsAuthenticated, EsAtencionTaller]
@@ -68,6 +72,12 @@ class ClienteViewSet(viewsets.ModelViewSet):
         if self.request.query_params.get('solo_activos') == 'true':
             queryset = queryset.filter(activo=True)
 
+        activo_param = (self.request.query_params.get('activo') or '').strip().lower()
+        if activo_param == 'true':
+            queryset = queryset.filter(activo=True)
+        elif activo_param == 'false':
+            queryset = queryset.filter(activo=False)
+
         rut_exacto = self.request.query_params.get('rut_exacto', '').strip()
         if rut_exacto:
             rut_limpio = limpiar_rut(rut_exacto)
@@ -76,22 +86,55 @@ class ClienteViewSet(viewsets.ModelViewSet):
             ).filter(rut_normalizado__iexact=rut_limpio)
             return queryset
 
+        nombre_param = self.request.query_params.get('nombre', '').strip()
+        rut_param = self.request.query_params.get('rut', '').strip()
+        telefono_param = self.request.query_params.get('telefono', '').strip()
+        patente_param = self.request.query_params.get('patente', '').strip()
         search = self.request.query_params.get('search', '').strip()
-        if search:
-            rut_search = limpiar_rut(search)
+
+        if nombre_param or rut_param or search:
             queryset = queryset.annotate(
                 nombre_completo_db=Concat('nombre', Value(' '), 'apellido'),
                 rut_normalizado=Replace(Replace(F('rut'), Value('.'), Value('')), Value('-'), Value('')),
             )
+
+        if nombre_param:
+            queryset = queryset.filter(
+                Q(nombre__icontains=nombre_param) |
+                Q(apellido__icontains=nombre_param) |
+                Q(nombre_completo_db__icontains=nombre_param)
+            )
+
+        if rut_param:
+            filtro_rut = Q(rut__icontains=rut_param)
+            if es_busqueda_rut(rut_param):
+                filtro_rut |= Q(rut_normalizado__icontains=limpiar_rut(rut_param))
+            queryset = queryset.filter(filtro_rut)
+
+        if telefono_param:
+            queryset = queryset.filter(telefono__icontains=telefono_param)
+
+        if patente_param:
+            patente_limpia = ''.join(ch for ch in patente_param.upper() if ch.isalnum())
+            filtro_pat = Q(vehiculos__patente__icontains=patente_param)
+            if patente_limpia and patente_limpia != patente_param.upper():
+                filtro_pat |= Q(vehiculos__patente__icontains=patente_limpia)
+            queryset = queryset.filter(filtro_pat).distinct()
+
+        if search:
             filtro = (
                 Q(rut__icontains=search) |
                 Q(nombre__icontains=search) |
                 Q(apellido__icontains=search) |
-                Q(nombre_completo_db__icontains=search)
+                Q(nombre_completo_db__icontains=search) |
+                Q(telefono__icontains=search) |
+                Q(email__icontains=search)
             )
-            if rut_search and any(ch.isdigit() for ch in rut_search):
-                filtro |= Q(rut_normalizado__icontains=rut_search)
+            if es_busqueda_rut(search):
+                filtro |= Q(rut_normalizado__icontains=limpiar_rut(search))
             queryset = queryset.filter(filtro)
+        if not patente_param:
+            queryset = queryset.annotate(vehiculos_count=Count('vehiculos', distinct=True))
         return queryset
 
     def destroy(self, request, *args, **kwargs):
@@ -105,8 +148,12 @@ class ClienteViewSet(viewsets.ModelViewSet):
 class VehiculoViewSet(viewsets.ModelViewSet):
     """
     CRUD para Vehículos con baja lógica (activo = True/False).
-    Soporta filtrado por ?cliente=<id>, ?solo_activos=true, ?cliente_activo=true,
-    verificación exacta por ?patente_exacta= y búsqueda por ?search= (patente, marca, modelo).
+    Soporta filtros detallados:
+      - ?cliente=<id>, ?solo_activos=true, ?cliente_activo=true, ?activo=true / false
+      - ?patente=, ?marca=, ?modelo=, ?anio=, ?propietario= (nombre o RUT del dueño)
+      - ?patente_exacta= (verificación exacta de duplicados)
+      - ?search= (patente, marca, modelo, marca+modelo o propietario)
+      - ?page= y ?page_size= (paginación, ej. 10 por hoja)
     """
     serializer_class = VehiculoSerializer
     permission_classes = [IsAuthenticated, EsAtencionTaller]
@@ -117,6 +164,13 @@ class VehiculoViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(activo=True)
         if self.request.query_params.get('cliente_activo') == 'true':
             queryset = queryset.filter(cliente__activo=True)
+
+        activo_param = (self.request.query_params.get('activo') or '').strip().lower()
+        if activo_param == 'true':
+            queryset = queryset.filter(activo=True)
+        elif activo_param == 'false':
+            queryset = queryset.filter(activo=False)
+
         cliente_id = self.request.query_params.get('cliente')
         if cliente_id:
             queryset = queryset.filter(cliente_id=cliente_id)
@@ -126,20 +180,65 @@ class VehiculoViewSet(viewsets.ModelViewSet):
             patente_limpia = ''.join(ch for ch in patente_exacta.upper() if ch.isalnum())
             return queryset.filter(patente__iexact=patente_limpia)
 
+        patente_param = self.request.query_params.get('patente', '').strip()
+        marca_param = self.request.query_params.get('marca', '').strip()
+        modelo_param = self.request.query_params.get('modelo', '').strip()
+        anio_param = self.request.query_params.get('anio', '').strip()
+        propietario_param = self.request.query_params.get('propietario', '').strip()
         search = self.request.query_params.get('search', '').strip()
+
+        if propietario_param or search:
+            queryset = queryset.annotate(
+                marca_modelo_db=Concat('marca', Value(' '), 'modelo'),
+                cliente_nombre_completo_db=Concat('cliente__nombre', Value(' '), 'cliente__apellido'),
+                cliente_rut_normalizado=Replace(
+                    Replace(F('cliente__rut'), Value('.'), Value('')), Value('-'), Value('')
+                ),
+            )
+
+        if patente_param:
+            patente_limpia = ''.join(ch for ch in patente_param.upper() if ch.isalnum())
+            filtro_pat = Q(patente__icontains=patente_param)
+            if patente_limpia and patente_limpia != patente_param.upper():
+                filtro_pat |= Q(patente__icontains=patente_limpia)
+            queryset = queryset.filter(filtro_pat)
+
+        if marca_param:
+            queryset = queryset.filter(marca__icontains=marca_param)
+
+        if modelo_param:
+            queryset = queryset.filter(modelo__icontains=modelo_param)
+
+        if anio_param and anio_param.isdigit():
+            queryset = queryset.filter(anio=int(anio_param))
+
+        if propietario_param:
+            filtro_prop = (
+                Q(cliente__nombre__icontains=propietario_param) |
+                Q(cliente__apellido__icontains=propietario_param) |
+                Q(cliente_nombre_completo_db__icontains=propietario_param) |
+                Q(cliente__rut__icontains=propietario_param)
+            )
+            if es_busqueda_rut(propietario_param):
+                filtro_prop |= Q(cliente_rut_normalizado__icontains=limpiar_rut(propietario_param))
+            queryset = queryset.filter(filtro_prop)
+
         if search:
             patente_search = ''.join(ch for ch in search.upper() if ch.isalnum())
-            queryset = queryset.annotate(
-                marca_modelo_db=Concat('marca', Value(' '), 'modelo')
-            )
             filtro = (
                 Q(patente__icontains=search) |
                 Q(marca__icontains=search) |
                 Q(modelo__icontains=search) |
-                Q(marca_modelo_db__icontains=search)
+                Q(marca_modelo_db__icontains=search) |
+                Q(cliente__nombre__icontains=search) |
+                Q(cliente__apellido__icontains=search) |
+                Q(cliente_nombre_completo_db__icontains=search) |
+                Q(cliente__rut__icontains=search)
             )
             if patente_search and patente_search != search.upper():
                 filtro |= Q(patente__icontains=patente_search)
+            if es_busqueda_rut(search):
+                filtro |= Q(cliente_rut_normalizado__icontains=limpiar_rut(search))
             queryset = queryset.filter(filtro)
         return queryset
 

@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Search, Car, Edit3, Power } from 'lucide-react';
 import { LIMITES_CAMPOS, limpiarPatente } from '../utils/validaciones';
+import { ITEMS_POR_PAGINA_CATALOGO } from '../utils/paginacionCatalogos';
 import {
   getClientes,
-  getVehiculos,
+  buscarVehiculosPaginado,
   createVehiculo,
   updateVehiculo,
   deleteVehiculo,
 } from '../services/api';
+import PaginacionLista from './PaginacionLista';
 
 const BADGE_MAP = {
   ING: { label: 'Ingresada' },
@@ -20,10 +22,34 @@ const BADGE_MAP = {
   CAN: { label: 'Cancelada' },
 };
 
+const ANIO_ACTUAL = new Date().getFullYear();
+
+const FILTROS_INICIALES = {
+  patente: '',
+  marca: '',
+  modelo: '',
+  anio: '',
+  propietario: '',
+  estado: 'todos',
+};
+
+const PAGINA_VACIA = {
+  results: [],
+  count: 0,
+  next: null,
+  previous: null,
+  page: 1,
+  pageSize: ITEMS_POR_PAGINA_CATALOGO,
+};
+
 export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT, onDataChanged }) {
-  const [searchVehiculo, setSearchVehiculo] = useState('');
-  const [vehiculos, setVehiculos] = useState([]);
-  const [clientes, setClientes] = useState([]);
+  const [filtros, setFiltros] = useState(FILTROS_INICIALES);
+  const [pagina, setPagina] = useState(1);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [vehiculosPage, setVehiculosPage] = useState(PAGINA_VACIA);
+  const [cargandoLista, setCargandoLista] = useState(false);
+
+  const [clientesActivos, setClientesActivos] = useState([]);
   const [vehiculoActivoId, setVehiculoActivoId] = useState(null);
   const [crudMsg, setCrudMsg] = useState(null);
   const [togglingActivo, setTogglingActivo] = useState(false);
@@ -38,51 +64,124 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
     patente: '',
     marca: '',
     modelo: '',
-    anio: new Date().getFullYear(),
+    anio: ANIO_ACTUAL,
     kilometraje: 0,
     cliente: '',
   });
 
-  const recargarDatos = useCallback(async () => {
+  const cargarClientesActivos = useCallback(async () => {
     try {
-      const [vehiculosData, clientesData] = await Promise.all([getVehiculos(), getClientes()]);
-      setVehiculos(vehiculosData);
-      setClientes(clientesData);
-      if (vehiculosData.length > 0) {
-        setVehiculoActivoId((prev) => prev ?? vehiculosData[0].id);
-      }
+      const data = await getClientes('', { soloActivos: true });
+      setClientesActivos(data);
+      return data;
     } catch (err) {
-      console.error('Error cargando vehículos:', err);
+      console.error('Error cargando clientes activos:', err);
+      return [];
     }
   }, []);
 
+  // Consulta paginada (máximo 10 vehículos por hoja) con filtros detallados
   useEffect(() => {
-    recargarDatos();
-  }, [recargarDatos]);
+    const controller = new AbortController();
+    const tieneTexto = Boolean(
+      filtros.patente.trim() ||
+      filtros.marca.trim() ||
+      filtros.modelo.trim() ||
+      filtros.anio.trim() ||
+      filtros.propietario.trim()
+    );
+    const espera = tieneTexto ? 250 : 0;
 
-  const filteredVehiculos = vehiculos.filter((v) => {
-    if (!searchVehiculo.trim()) return true;
-    const q = searchVehiculo.toLowerCase().trim();
-    const patMatch = v.patente?.toLowerCase().includes(q);
-    const marcaMatch = v.marca?.toLowerCase().includes(q);
-    const modeloMatch = v.modelo?.toLowerCase().includes(q);
-    const duenoMatch = v.cliente_detalle?.nombre_completo?.toLowerCase().includes(q);
-    const rutMatch = v.cliente_detalle?.rut?.toLowerCase().includes(q);
-    return patMatch || marcaMatch || modeloMatch || duenoMatch || rutMatch;
-  });
+    setCargandoLista(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await buscarVehiculosPaginado({
+          patente: filtros.patente,
+          marca: filtros.marca,
+          modelo: filtros.modelo,
+          anio: filtros.anio,
+          propietario: filtros.propietario,
+          estado: filtros.estado,
+          soloActivos: false,
+          clienteActivo: false,
+          page: pagina,
+          pageSize: ITEMS_POR_PAGINA_CATALOGO,
+          signal: controller.signal,
+        });
+        setVehiculosPage(res);
+        if (res.results.length > 0) {
+          setVehiculoActivoId((prev) =>
+            res.results.some((v) => v.id === prev) ? prev : res.results[0].id
+          );
+        } else if (pagina > 1 && res.count > 0) {
+          setPagina(1);
+        }
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          if (err?.status === 404 && pagina > 1) {
+            setPagina(1);
+          } else {
+            console.error('Error cargando vehículos:', err);
+          }
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setCargandoLista(false);
+        }
+      }
+    }, espera);
 
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [filtros, pagina, refreshTick]);
+
+  const vehiculosEnHoja = vehiculosPage.results;
   const vehiculoSeleccionado =
-    filteredVehiculos.find((v) => v.id === vehiculoActivoId) || filteredVehiculos[0] || null;
+    vehiculosEnHoja.find((v) => v.id === vehiculoActivoId) || vehiculosEnHoja[0] || null;
 
-  const clientesActivos = clientes.filter((c) => c.activo !== false);
-
-  const clientesParaEdicion = vehiculoSeleccionado
-    ? clientes.filter((c) => c.activo !== false || c.id === vehiculoSeleccionado.cliente)
-    : clientesActivos;
+  // Para editar, incluye al dueño actual incluso si está deshabilitado
+  const clientesParaEdicion = (() => {
+    if (!vehiculoSeleccionado?.cliente_detalle) return clientesActivos;
+    const dueno = vehiculoSeleccionado.cliente_detalle;
+    if (clientesActivos.some((c) => c.id === dueno.id)) return clientesActivos;
+    return [dueno, ...clientesActivos];
+  })();
 
   const ordenesDelVehiculo = vehiculoSeleccionado
     ? ordenes.filter((o) => o.vehiculo === vehiculoSeleccionado.id)
     : [];
+
+  const actualizarFiltro = (campo, valor) => {
+    setFiltros((prev) => ({ ...prev, [campo]: valor }));
+    setPagina(1);
+  };
+
+  const limpiarFiltros = () => {
+    setFiltros(FILTROS_INICIALES);
+    setPagina(1);
+  };
+
+  const recargarLista = () => setRefreshTick((n) => n + 1);
+
+  const handleAbrirNuevoVehiculo = async () => {
+    if (showNuevoVehiculo) {
+      setShowNuevoVehiculo(false);
+      return;
+    }
+    const listaActivos = clientesActivos.length > 0 ? clientesActivos : await cargarClientesActivos();
+    setEditandoVehiculo(false);
+    setFormVehiculo({
+      patente: '',
+      marca: '',
+      modelo: '',
+      anio: ANIO_ACTUAL,
+      kilometraje: 0,
+      cliente: listaActivos[0]?.id ?? '',
+    });
+    setShowNuevoVehiculo(true);
+  };
 
   const handleCrearVehiculo = async (e) => {
     e.preventDefault();
@@ -96,34 +195,39 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
         patente: formVehiculo.patente.trim().toUpperCase(),
         marca: formVehiculo.marca.trim(),
         modelo: formVehiculo.modelo.trim(),
-        anio: Number(formVehiculo.anio) || new Date().getFullYear(),
+        anio: Number(formVehiculo.anio) || ANIO_ACTUAL,
         kilometraje: Number(formVehiculo.kilometraje) || 0,
         cliente: Number(formVehiculo.cliente),
       });
-      await recargarDatos();
       setVehiculoActivoId(creado.id);
       setShowNuevoVehiculo(false);
       setFormVehiculo({
         patente: '',
         marca: '',
         modelo: '',
-        anio: new Date().getFullYear(),
+        anio: ANIO_ACTUAL,
         kilometraje: 0,
         cliente: '',
       });
+      setPagina(1);
+      recargarLista();
+      if (onDataChanged) onDataChanged();
       setCrudMsg({ type: 'ok', text: `Vehículo ${creado.patente} registrado exitosamente.` });
     } catch (err) {
       setCrudMsg({ type: 'error', text: err.message || 'Error al registrar el vehículo.' });
     }
   };
 
-  const handleIniciarEdicionVehiculo = () => {
+  const handleIniciarEdicionVehiculo = async () => {
     if (!vehiculoSeleccionado) return;
+    if (clientesActivos.length === 0) {
+      await cargarClientesActivos();
+    }
     setFormVehiculo({
       patente: vehiculoSeleccionado.patente || '',
       marca: vehiculoSeleccionado.marca || '',
       modelo: vehiculoSeleccionado.modelo || '',
-      anio: vehiculoSeleccionado.anio || new Date().getFullYear(),
+      anio: vehiculoSeleccionado.anio || ANIO_ACTUAL,
       kilometraje: vehiculoSeleccionado.kilometraje || 0,
       cliente: vehiculoSeleccionado.cliente || '',
     });
@@ -141,11 +245,11 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
         patente: formVehiculo.patente.trim().toUpperCase(),
         marca: formVehiculo.marca.trim(),
         modelo: formVehiculo.modelo.trim(),
-        anio: Number(formVehiculo.anio) || new Date().getFullYear(),
+        anio: Number(formVehiculo.anio) || ANIO_ACTUAL,
         kilometraje: Number(formVehiculo.kilometraje) || 0,
         cliente: Number(formVehiculo.cliente),
       });
-      await recargarDatos();
+      recargarLista();
       if (onDataChanged) onDataChanged();
       setEditandoVehiculo(false);
       setCrudMsg({ type: 'ok', text: 'Ficha del vehículo actualizada correctamente.' });
@@ -165,8 +269,8 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
       } else {
         await updateVehiculo(vehiculoSeleccionado.id, { activo: true });
       }
-      await recargarDatos();
       setVehiculoActivoId(vehiculoSeleccionado.id);
+      recargarLista();
       if (onDataChanged) onDataChanged();
       setCrudMsg({
         type: 'ok',
@@ -182,14 +286,35 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <div>
-        <h2 style={{ fontSize: '26px', fontWeight: 700, color: '#0F172A' }}>
-          Vehículos
-        </h2>
-        <p style={{ fontSize: '14px', color: '#64748B', marginTop: '4px' }}>
-          Catálogo de vehículos registrados en el taller, kilometraje y cliente propietario.
-        </p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+      {/* Encabezado + Acciones */}
+      <div className="dashboard-header" style={{ flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+        <div className="header-title">
+          <h2>Vehículos</h2>
+          <p>
+            Catálogo de vehículos registrados en el taller, kilometraje y cliente propietario.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={handleAbrirNuevoVehiculo}
+            style={{ height: '48px', padding: '0 16px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+          >
+            <Car size={16} />
+            <span>{showNuevoVehiculo ? 'Cancelar' : 'Crear Vehículo'}</span>
+          </button>
+
+          <button
+            className="btn-primary"
+            onClick={onNuevaOT}
+            style={{ minWidth: '140px', justifyContent: 'center' }}
+          >
+            <span>Nueva OT</span>
+          </button>
+        </div>
       </div>
 
       {crudMsg && (
@@ -206,50 +331,88 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
         </div>
       )}
 
-      {/* Barra de Búsqueda + Crear Vehículo + Nueva OT */}
-      <div>
-        <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '6px', display: 'block' }}>
-          Buscar vehículo
-        </label>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '12px', alignItems: 'center' }}>
+      {/* Barra de Filtros Detallados */}
+      <div
+        className="filter-bar"
+        style={{ gridTemplateColumns: '0.9fr 0.9fr 0.9fr 0.65fr 1.25fr 0.95fr auto' }}
+      >
+        <div className="filter-group">
+          <label>Patente</label>
           <div className="search-input-wrapper">
-            <Search size={18} />
+            <Search size={16} />
             <input
               type="text"
               className="input-control"
-              placeholder="Patente, marca, modelo o propietario"
-              value={searchVehiculo}
-              onChange={(e) => setSearchVehiculo(e.target.value)}
+              maxLength={LIMITES_CAMPOS.vehiculo.patente}
+              placeholder="Ej. GHKL45"
+              value={filtros.patente}
+              onChange={(e) => actualizarFiltro('patente', limpiarPatente(e.target.value))}
             />
           </div>
+        </div>
 
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => {
-              setShowNuevoVehiculo(!showNuevoVehiculo);
-              setEditandoVehiculo(false);
-              setFormVehiculo({
-                patente: '',
-                marca: '',
-                modelo: '',
-                anio: new Date().getFullYear(),
-                kilometraje: 0,
-                cliente: clientesActivos[0]?.id ?? '',
-              });
-            }}
-            style={{ height: '48px', padding: '0 16px', fontWeight: 600 }}
-          >
-            <Car size={16} />
-            <span>{showNuevoVehiculo ? 'Cancelar' : 'Crear Vehículo'}</span>
-          </button>
+        <div className="filter-group">
+          <label>Marca</label>
+          <input
+            type="text"
+            className="input-control"
+            placeholder="Ej. Toyota"
+            value={filtros.marca}
+            onChange={(e) => actualizarFiltro('marca', e.target.value)}
+          />
+        </div>
 
-          <button
-            className="btn-primary"
-            onClick={onNuevaOT}
-            style={{ minWidth: '150px', justifyContent: 'center' }}
+        <div className="filter-group">
+          <label>Modelo</label>
+          <input
+            type="text"
+            className="input-control"
+            placeholder="Ej. Hilux"
+            value={filtros.modelo}
+            onChange={(e) => actualizarFiltro('modelo', e.target.value)}
+          />
+        </div>
+
+        <div className="filter-group">
+          <label>Año</label>
+          <input
+            type="number"
+            min="1950"
+            max="2030"
+            className="input-control"
+            placeholder="2022"
+            value={filtros.anio}
+            onChange={(e) => actualizarFiltro('anio', e.target.value)}
+          />
+        </div>
+
+        <div className="filter-group">
+          <label>Propietario o RUT</label>
+          <input
+            type="text"
+            className="input-control"
+            placeholder="Nombre o RUT del cliente"
+            value={filtros.propietario}
+            onChange={(e) => actualizarFiltro('propietario', e.target.value)}
+          />
+        </div>
+
+        <div className="filter-group">
+          <label>Estado</label>
+          <select
+            className="input-control"
+            value={filtros.estado}
+            onChange={(e) => actualizarFiltro('estado', e.target.value)}
           >
-            <span>Nueva OT</span>
+            <option value="todos">Todos</option>
+            <option value="activos">Solo activos</option>
+            <option value="deshabilitados">Solo deshabilitados</option>
+          </select>
+        </div>
+
+        <div>
+          <button type="button" className="btn-clear-filters" onClick={limpiarFiltros}>
+            Limpiar filtros
           </button>
         </div>
       </div>
@@ -315,21 +478,26 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
         display: 'grid',
         gridTemplateColumns: '1fr 1.4fr',
         gap: '24px',
-        alignItems: 'start'
+        alignItems: 'start',
       }}>
-        {/* Lista Izquierda: Vehículos */}
+        {/* Lista Izquierda: Vehículos paginados (máx. 10 por hoja) */}
         <div style={{
           background: '#FFFFFF',
           borderRadius: '12px',
           border: '1px solid var(--border-color)',
-          padding: '24px'
+          padding: '24px',
         }}>
-          <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0F172A', marginBottom: '16px' }}>
-            Vehículos registrados ({filteredVehiculos.length})
-          </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '16px', gap: '8px' }}>
+            <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
+              Vehículos registrados ({vehiculosPage.count})
+            </h3>
+            {cargandoLista && (
+              <span style={{ fontSize: '12px', color: '#64748B' }}>Actualizando...</span>
+            )}
+          </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {filteredVehiculos.map((v) => {
+            {vehiculosEnHoja.map((v) => {
               const isSelected = vehiculoSeleccionado?.id === v.id;
               const estaActivo = v.activo !== false;
               return (
@@ -367,12 +535,32 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
                     </span>
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
-                    Propietario: {v.cliente_detalle?.nombre_completo || 'Sin propietario'} · {(v.kilometraje || 0).toLocaleString('es-CL')} km
+                    Propietario: {v.cliente_detalle?.nombre_completo || 'Sin propietario'}
+                    {v.cliente_detalle?.rut ? ` (${v.cliente_detalle.rut})` : ''} · {(v.kilometraje || 0).toLocaleString('es-CL')} km
                   </div>
                 </div>
               );
             })}
+
+            {!cargandoLista && vehiculosEnHoja.length === 0 && (
+              <div style={{ padding: '20px', textAlign: 'center', fontSize: '13px', color: '#64748B' }}>
+                No se encontraron vehículos con los filtros aplicados.
+              </div>
+            )}
           </div>
+
+          <PaginacionLista
+            pagina={pagina}
+            totalRegistros={vehiculosPage.count}
+            cantidadActual={vehiculosEnHoja.length}
+            pageSize={ITEMS_POR_PAGINA_CATALOGO}
+            etiqueta="vehículos"
+            cargando={cargandoLista}
+            onCambiarPagina={(nuevaPagina) => {
+              setPagina(nuevaPagina);
+              setEditandoVehiculo(false);
+            }}
+          />
         </div>
 
         {/* Panel Derecho: Ficha del Vehículo */}
@@ -380,7 +568,7 @@ export default function VistaVehiculos({ ordenes = [], usuarioActual, onNuevaOT,
           background: '#FFFFFF',
           borderRadius: '12px',
           border: '1px solid var(--border-color)',
-          padding: '28px'
+          padding: '28px',
         }}>
           {vehiculoSeleccionado ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>

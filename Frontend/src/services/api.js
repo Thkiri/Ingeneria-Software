@@ -235,6 +235,11 @@ export async function getClientes(search = '', options = {}) {
 
 export async function buscarClientesPaginado({
   search = '',
+  nombre = '',
+  rut = '',
+  telefono = '',
+  patente = '',
+  estado = 'todos',
   soloActivos = true,
   page = 1,
   pageSize = 6,
@@ -242,7 +247,17 @@ export async function buscarClientesPaginado({
 } = {}) {
   const params = new URLSearchParams();
   if (search.trim()) params.append('search', search.trim());
-  if (soloActivos) params.append('solo_activos', 'true');
+  if (nombre.trim()) params.append('nombre', nombre.trim());
+  if (rut.trim()) params.append('rut', rut.trim());
+  if (telefono.trim()) params.append('telefono', telefono.trim());
+  if (patente.trim()) params.append('patente', patente.trim());
+  if (soloActivos) {
+    params.append('solo_activos', 'true');
+  } else if (estado === 'activos') {
+    params.append('activo', 'true');
+  } else if (estado === 'deshabilitados') {
+    params.append('activo', 'false');
+  }
   params.append('page', String(page));
   params.append('page_size', String(pageSize));
 
@@ -308,6 +323,12 @@ export async function getVehiculos(clienteId = null, search = '', options = {}) 
 export async function buscarVehiculosPaginado({
   clienteId = null,
   search = '',
+  patente = '',
+  marca = '',
+  modelo = '',
+  anio = '',
+  propietario = '',
+  estado = 'todos',
   soloActivos = true,
   clienteActivo = true,
   page = 1,
@@ -317,7 +338,18 @@ export async function buscarVehiculosPaginado({
   const params = new URLSearchParams();
   if (clienteId) params.append('cliente', String(clienteId));
   if (search.trim()) params.append('search', search.trim());
-  if (soloActivos) params.append('solo_activos', 'true');
+  if (patente.trim()) params.append('patente', patente.trim());
+  if (marca.trim()) params.append('marca', marca.trim());
+  if (modelo.trim()) params.append('modelo', modelo.trim());
+  if (String(anio || '').trim()) params.append('anio', String(anio).trim());
+  if (propietario.trim()) params.append('propietario', propietario.trim());
+  if (soloActivos) {
+    params.append('solo_activos', 'true');
+  } else if (estado === 'activos') {
+    params.append('activo', 'true');
+  } else if (estado === 'deshabilitados') {
+    params.append('activo', 'false');
+  }
   if (clienteActivo) params.append('cliente_activo', 'true');
   params.append('page', String(page));
   params.append('page_size', String(pageSize));

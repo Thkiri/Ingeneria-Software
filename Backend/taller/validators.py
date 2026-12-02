@@ -8,6 +8,14 @@ def limpiar_rut(rut_str: str) -> str:
     return re.sub(r'[^0-9kK]', '', str(rut_str)).upper()
 
 
+def es_busqueda_rut(texto: str) -> bool:
+    """Retorna True solo si el texto parece un RUT (o fragmento numérico de RUT), no una patente o nombre."""
+    valor = str(texto or '').strip()
+    if not valor:
+        return False
+    return bool(re.fullmatch(r'[0-9.\-kK\s]+', valor) and any(ch.isdigit() for ch in valor))
+
+
 def normalizar_rut(rut_str: str) -> str:
     """Devuelve el RUT en formato canónico con puntos y guion (ej: 12.345.678-5)."""
     limpio = limpiar_rut(rut_str)
