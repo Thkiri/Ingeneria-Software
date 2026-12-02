@@ -3,7 +3,8 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
-from django.db.models import F, Q
+from django.db.models import F, Q, Value
+from django.db.models.functions import Concat, Replace
 from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.authtoken.models import Token
@@ -50,25 +51,47 @@ from .serializers import (
 )
 
 
+from .validators import limpiar_rut
+
+
 class ClienteViewSet(viewsets.ModelViewSet):
     """
     CRUD para Clientes con baja lógica (activo = True/False).
-    Soporta búsqueda con ?search= y filtro ?solo_activos=true.
+    Soporta búsqueda con ?search= (RUT con o sin puntos, nombre, apellido o nombre completo),
+    verificación exacta por ?rut_exacto= y filtro ?solo_activos=true.
     """
     serializer_class = ClienteSerializer
     permission_classes = [IsAuthenticated, EsAtencionTaller]
 
     def get_queryset(self):
-        queryset = Cliente.objects.all().order_by('-activo', 'nombre', 'apellido')
+        queryset = Cliente.objects.all().order_by('-activo', 'nombre', 'apellido', 'rut')
         if self.request.query_params.get('solo_activos') == 'true':
             queryset = queryset.filter(activo=True)
+
+        rut_exacto = self.request.query_params.get('rut_exacto', '').strip()
+        if rut_exacto:
+            rut_limpio = limpiar_rut(rut_exacto)
+            queryset = queryset.annotate(
+                rut_normalizado=Replace(Replace(F('rut'), Value('.'), Value('')), Value('-'), Value(''))
+            ).filter(rut_normalizado__iexact=rut_limpio)
+            return queryset
+
         search = self.request.query_params.get('search', '').strip()
         if search:
-            queryset = queryset.filter(
+            rut_search = limpiar_rut(search)
+            queryset = queryset.annotate(
+                nombre_completo_db=Concat('nombre', Value(' '), 'apellido'),
+                rut_normalizado=Replace(Replace(F('rut'), Value('.'), Value('')), Value('-'), Value('')),
+            )
+            filtro = (
                 Q(rut__icontains=search) |
                 Q(nombre__icontains=search) |
-                Q(apellido__icontains=search)
+                Q(apellido__icontains=search) |
+                Q(nombre_completo_db__icontains=search)
             )
+            if rut_search and any(ch.isdigit() for ch in rut_search):
+                filtro |= Q(rut_normalizado__icontains=rut_search)
+            queryset = queryset.filter(filtro)
         return queryset
 
     def destroy(self, request, *args, **kwargs):
@@ -82,7 +105,8 @@ class ClienteViewSet(viewsets.ModelViewSet):
 class VehiculoViewSet(viewsets.ModelViewSet):
     """
     CRUD para Vehículos con baja lógica (activo = True/False).
-    Soporta filtrado por cliente con ?cliente=<id>, ?solo_activos=true y búsqueda con ?search=.
+    Soporta filtrado por ?cliente=<id>, ?solo_activos=true, ?cliente_activo=true,
+    verificación exacta por ?patente_exacta= y búsqueda por ?search= (patente, marca, modelo).
     """
     serializer_class = VehiculoSerializer
     permission_classes = [IsAuthenticated, EsAtencionTaller]
@@ -91,17 +115,32 @@ class VehiculoViewSet(viewsets.ModelViewSet):
         queryset = Vehiculo.objects.select_related('cliente').all().order_by('-activo', 'patente')
         if self.request.query_params.get('solo_activos') == 'true':
             queryset = queryset.filter(activo=True)
+        if self.request.query_params.get('cliente_activo') == 'true':
+            queryset = queryset.filter(cliente__activo=True)
         cliente_id = self.request.query_params.get('cliente')
         if cliente_id:
             queryset = queryset.filter(cliente_id=cliente_id)
 
+        patente_exacta = self.request.query_params.get('patente_exacta', '').strip()
+        if patente_exacta:
+            patente_limpia = ''.join(ch for ch in patente_exacta.upper() if ch.isalnum())
+            return queryset.filter(patente__iexact=patente_limpia)
+
         search = self.request.query_params.get('search', '').strip()
         if search:
-            queryset = queryset.filter(
+            patente_search = ''.join(ch for ch in search.upper() if ch.isalnum())
+            queryset = queryset.annotate(
+                marca_modelo_db=Concat('marca', Value(' '), 'modelo')
+            )
+            filtro = (
                 Q(patente__icontains=search) |
                 Q(marca__icontains=search) |
-                Q(modelo__icontains=search)
+                Q(modelo__icontains=search) |
+                Q(marca_modelo_db__icontains=search)
             )
+            if patente_search and patente_search != search.upper():
+                filtro |= Q(patente__icontains=patente_search)
+            queryset = queryset.filter(filtro)
         return queryset
 
     def destroy(self, request, *args, **kwargs):

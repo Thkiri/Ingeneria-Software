@@ -108,7 +108,9 @@ async function apiRequest(endpoint, options = {}) {
 
     return await response.json();
   } catch (error) {
-    console.error(`[API Error] ${fetchOptions.method || 'GET'} ${endpoint}:`, error);
+    if (error?.name !== 'AbortError') {
+      console.error(`[API Error] ${fetchOptions.method || 'GET'} ${endpoint}:`, error);
+    }
     throw error;
   }
 }
@@ -231,6 +233,42 @@ export async function getClientes(search = '', options = {}) {
   return data.results ? data.results : data;
 }
 
+export async function buscarClientesPaginado({
+  search = '',
+  soloActivos = true,
+  page = 1,
+  pageSize = 6,
+  signal,
+} = {}) {
+  const params = new URLSearchParams();
+  if (search.trim()) params.append('search', search.trim());
+  if (soloActivos) params.append('solo_activos', 'true');
+  params.append('page', String(page));
+  params.append('page_size', String(pageSize));
+
+  const data = await apiRequest(`/clientes/?${params.toString()}`, { signal });
+  if (Array.isArray(data)) {
+    return { results: data, count: data.length, next: null, previous: null, page, pageSize };
+  }
+  return {
+    results: data.results || [],
+    count: Number(data.count ?? (data.results ? data.results.length : 0)),
+    next: data.next || null,
+    previous: data.previous || null,
+    page,
+    pageSize,
+  };
+}
+
+export async function verificarClientePorRut(rut) {
+  const limpio = String(rut || '').trim();
+  if (!limpio) return null;
+  const params = new URLSearchParams({ rut_exacto: limpio, page_size: '1' });
+  const data = await apiRequest(`/clientes/?${params.toString()}`);
+  const results = data.results ? data.results : data;
+  return results[0] || null;
+}
+
 export async function createCliente(clienteData) {
   return await apiRequest('/clientes/', {
     method: 'POST',
@@ -260,10 +298,51 @@ export async function getVehiculos(clienteId = null, search = '', options = {}) 
   if (clienteId) params.append('cliente', clienteId);
   if (search) params.append('search', search);
   if (options.soloActivos) params.append('solo_activos', 'true');
+  if (options.clienteActivo) params.append('cliente_activo', 'true');
 
   const query = params.toString() ? `?${params.toString()}` : '';
   const data = await apiRequest(`/vehiculos/${query}`);
   return data.results ? data.results : data;
+}
+
+export async function buscarVehiculosPaginado({
+  clienteId = null,
+  search = '',
+  soloActivos = true,
+  clienteActivo = true,
+  page = 1,
+  pageSize = 6,
+  signal,
+} = {}) {
+  const params = new URLSearchParams();
+  if (clienteId) params.append('cliente', String(clienteId));
+  if (search.trim()) params.append('search', search.trim());
+  if (soloActivos) params.append('solo_activos', 'true');
+  if (clienteActivo) params.append('cliente_activo', 'true');
+  params.append('page', String(page));
+  params.append('page_size', String(pageSize));
+
+  const data = await apiRequest(`/vehiculos/?${params.toString()}`, { signal });
+  if (Array.isArray(data)) {
+    return { results: data, count: data.length, next: null, previous: null, page, pageSize };
+  }
+  return {
+    results: data.results || [],
+    count: Number(data.count ?? (data.results ? data.results.length : 0)),
+    next: data.next || null,
+    previous: data.previous || null,
+    page,
+    pageSize,
+  };
+}
+
+export async function verificarVehiculoPorPatente(patente) {
+  const limpia = String(patente || '').trim();
+  if (!limpia) return null;
+  const params = new URLSearchParams({ patente_exacta: limpia, page_size: '1' });
+  const data = await apiRequest(`/vehiculos/?${params.toString()}`);
+  const results = data.results ? data.results : data;
+  return results[0] || null;
 }
 
 export async function createVehiculo(vehiculoData) {
