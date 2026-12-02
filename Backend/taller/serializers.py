@@ -2,6 +2,8 @@ from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import F, Value
+from django.db.models.functions import Replace
 from django.utils import timezone
 from rest_framework import serializers
 from django.contrib.auth.models import User
@@ -16,7 +18,7 @@ from .models import (
     ControlCalidad,
     CierreCobroOT,
 )
-from .validators import validar_rut_chileno, validar_telefono_numerico
+from .validators import limpiar_rut, normalizar_rut, validar_rut_chileno, validar_telefono_numerico
 
 
 class PerfilUsuarioSerializer(serializers.ModelSerializer):
@@ -85,7 +87,16 @@ class UsuarioTallerSerializer(serializers.ModelSerializer):
                 validar_rut_chileno(value.strip())
             except DjangoValidationError as e:
                 raise serializers.ValidationError(e.messages[0])
-            return value.strip().upper()
+            rut_canonico = normalizar_rut(value)
+            rut_limpio = limpiar_rut(rut_canonico)
+            qs = PerfilUsuario.objects.exclude(rut__isnull=True).exclude(rut='').annotate(
+                rut_normalizado=Replace(Replace(F('rut'), Value('.'), Value('')), Value('-'), Value(''))
+            ).filter(rut_normalizado__iexact=rut_limpio)
+            if self.instance and hasattr(self.instance, 'perfil'):
+                qs = qs.exclude(pk=self.instance.perfil.pk)
+            if qs.exists():
+                raise serializers.ValidationError("Ya existe un integrante del taller registrado con este RUT.")
+            return rut_canonico
         return None
 
     def get_nombre_completo(self, obj):
@@ -169,7 +180,16 @@ class ClienteSerializer(serializers.ModelSerializer):
             validar_rut_chileno(value.strip())
         except DjangoValidationError as e:
             raise serializers.ValidationError(e.messages[0])
-        return value.strip().upper()
+        rut_canonico = normalizar_rut(value)
+        rut_limpio = limpiar_rut(rut_canonico)
+        qs = Cliente.objects.annotate(
+            rut_normalizado=Replace(Replace(F('rut'), Value('.'), Value('')), Value('-'), Value(''))
+        ).filter(rut_normalizado__iexact=rut_limpio)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("Ya existe un cliente registrado con este RUT.")
+        return rut_canonico
 
     def validate_telefono(self, value):
         if not value or not value.strip():

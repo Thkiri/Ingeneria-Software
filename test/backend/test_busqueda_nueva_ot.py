@@ -141,3 +141,67 @@ class BusquedaNuevaOTTests(TestCase):
         self.assertEqual(res_pat_off.status_code, 200)
         self.assertEqual(res_pat_off.data['count'], 1)
         self.assertFalse(res_pat_off.data['results'][0]['activo'])
+
+    def test_backend_rechaza_rut_duplicado_con_o_sin_puntos_y_cuerpo_repetido(self):
+        # Ya existe 12.345.678-5 -> intentar crear 12345678-5 debe rechazarse con 400
+        res_dup_sin_puntos = self.client.post('/api/clientes/', {
+            'rut': '12345678-5',
+            'nombre': 'Duplicado',
+            'apellido': 'SinPuntos',
+            'telefono': '56999998888',
+        }, format='json')
+        self.assertEqual(res_dup_sin_puntos.status_code, 400)
+        self.assertIn('rut', res_dup_sin_puntos.data)
+
+        # Crear uno nuevo sin puntos debe normalizarse con puntos al guardarse y bloquear luego la versión con puntos
+        res_nuevo = self.client.post('/api/clientes/', {
+            'rut': '17123456-5',
+            'nombre': 'Nuevo',
+            'apellido': 'Normalizado',
+            'telefono': '56988887777',
+        }, format='json')
+        self.assertEqual(res_nuevo.status_code, 201)
+        self.assertEqual(res_nuevo.data['rut'], '17.123.456-5')
+
+        res_dup_con_puntos = self.client.post('/api/clientes/', {
+            'rut': '17.123.456-5',
+            'nombre': 'Otro',
+            'apellido': 'Duplicado',
+            'telefono': '56977776666',
+        }, format='json')
+        self.assertEqual(res_dup_con_puntos.status_code, 400)
+        self.assertIn('rut', res_dup_con_puntos.data)
+
+        # RUT con dígitos repetidos (00.000.000-0, 11.111.111-1) -> 400
+        for rut_invalido in ('00.000.000-0', '11.111.111-1'):
+            res_rep = self.client.post('/api/clientes/', {
+                'rut': rut_invalido,
+                'nombre': 'Invalido',
+                'apellido': 'Test',
+                'telefono': '56966665555',
+            }, format='json')
+            self.assertEqual(res_rep.status_code, 400)
+            self.assertIn('rut', res_rep.data)
+
+        # También rechaza duplicado con/sin puntos en /api/usuarios/
+        jefe_user = crear_usuario_con_rol('jefe.dup', PerfilUsuario.Rol.JEFE_TALLER)
+        jefe_client, _ = cliente_autenticado(jefe_user.username)
+        res_u1 = jefe_client.post('/api/usuarios/', {
+            'username': 'usr.rut1',
+            'first_name': 'Uno',
+            'last_name': 'Test',
+            'rut': '19.345.678-2',
+            'rol': 'MECANICO',
+            'tarifa_hora': 15000,
+        }, format='json')
+        self.assertEqual(res_u1.status_code, 201)
+        res_u2 = jefe_client.post('/api/usuarios/', {
+            'username': 'usr.rut2',
+            'first_name': 'Dos',
+            'last_name': 'Test',
+            'rut': '19345678-2',
+            'rol': 'MECANICO',
+            'tarifa_hora': 15000,
+        }, format='json')
+        self.assertEqual(res_u2.status_code, 400)
+        self.assertIn('rut', res_u2.data)

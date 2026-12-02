@@ -60,3 +60,12 @@ test('separarYValidarNombreCompleto respeta 100 chars en nombre y 100 en apellid
   const apellidoLargo = separarYValidarNombreCompleto(`Juan ${'A'.repeat(101)}`);
   assert.equal(apellidoLargo.valido, false);
 });
+
+test('validarRutChileno rechaza RUTs con cuerpo de un solo dígito repetido igual que el backend', () => {
+  for (const rutInvalido of ['00.000.000-0', '0.000.000-0', '11.111.111-1', '22.222.222-2']) {
+    const res = validarRutChileno(rutInvalido);
+    assert.equal(res.valido, false, `Debió rechazar ${rutInvalido}`);
+  }
+  assert.equal(validarRutChileno('12.345.678-5').valido, true);
+  assert.equal(validarRutChileno('12345678-5').valido, true);
+});

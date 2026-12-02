@@ -6,7 +6,7 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator, MinValueValidator, MaxValueValidator
 
-from .validators import validar_rut_chileno, validar_telefono_numerico
+from .validators import normalizar_rut, validar_rut_chileno, validar_telefono_numerico
 
 patente_validator = RegexValidator(
     regex=r'^[a-zA-Z0-9]{5,8}$',
@@ -36,7 +36,7 @@ class Cliente(models.Model):
 
     def save(self, *args, **kwargs):
         if self.rut:
-            self.rut = self.rut.upper().strip()
+            self.rut = normalizar_rut(self.rut)
         if self.telefono:
             self.telefono = self.telefono.strip()
         super().save(*args, **kwargs)
@@ -449,6 +449,11 @@ class PerfilUsuario(models.Model):
     tarifa_hora = models.DecimalField(
         max_digits=10, decimal_places=2, default=0.00, help_text="Tarifa por hora de mano de obra en CLP (HU-05)"
     )
+
+    def save(self, *args, **kwargs):
+        if self.rut:
+            self.rut = normalizar_rut(self.rut)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.usuario.get_full_name() or self.usuario.username} ({self.get_rol_display()})"

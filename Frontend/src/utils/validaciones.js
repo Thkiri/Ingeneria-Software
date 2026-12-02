@@ -59,6 +59,13 @@ export function validarRutChileno(valor) {
   const cuerpo = rut.slice(0, -1);
   const dvIngresado = rut.slice(-1);
 
+  if (new Set(cuerpo).size === 1) {
+    return {
+      valido: false,
+      mensaje: 'El cuerpo del RUT ingresado no es válido.',
+    };
+  }
+
   let suma = 0;
   let multiplicador = 2;
   for (let i = cuerpo.length - 1; i >= 0; i--) {

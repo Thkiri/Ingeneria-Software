@@ -8,6 +8,17 @@ def limpiar_rut(rut_str: str) -> str:
     return re.sub(r'[^0-9kK]', '', str(rut_str)).upper()
 
 
+def normalizar_rut(rut_str: str) -> str:
+    """Devuelve el RUT en formato canónico con puntos y guion (ej: 12.345.678-5)."""
+    limpio = limpiar_rut(rut_str)
+    if len(limpio) < 2:
+        return str(rut_str or '').strip().upper()
+    cuerpo, dv = limpio[:-1], limpio[-1]
+    if not cuerpo.isdigit():
+        return str(rut_str or '').strip().upper()
+    return f"{int(cuerpo):,}".replace(',', '.') + f"-{dv}"
+
+
 def calcular_dv_modulo11(cuerpo: str) -> str:
     suma = 0
     multiplo = 2
